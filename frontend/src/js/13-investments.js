@@ -116,7 +116,7 @@
                     <div style="text-align:right;flex-shrink:0;">
                         <p class="text-sm font-bold">${_invMoney(a.net_value)}</p>
                         <p class="text-xs" style="color:${t.sub};">bruto ${_invMoney(a.gross_value)}</p>
-                        <p class="text-xs" style="color:${t.sub};">IR ${_invMoney(a.ir)}</p>
+                        <p class="text-xs" style="color:${t.sub};">IR ${_invMoney(a.ir)}${a.iof > 0.005 ? ` · IOF ${_invMoney(a.iof)}` : ''}</p>
                         <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:2px;">
                             <button onclick="showInvestmentModal(${a.id})" class="text-sm">✏️</button>
                             <button onclick="deleteInvestment(${a.id})" class="text-sm">🗑️</button>
@@ -139,7 +139,7 @@
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid ${t.border};">
                         <div>
                             <p class="text-sm">${_invDate(w.withdrawal_date)} · ${_invMoney(w.amount)}</p>
-                            <p class="text-xs" style="color:${t.sub};">bruto ${_invMoney(w.gross)} · IR ${_invMoney(w.ir)}</p>
+                            <p class="text-xs" style="color:${t.sub};">bruto ${_invMoney(w.gross)} · IR ${_invMoney(w.ir)}${w.iof > 0.005 ? ` · IOF ${_invMoney(w.iof)}` : ''}</p>
                         </div>
                         <div style="display:flex;gap:10px;flex-shrink:0;">
                             <button onclick="showInvestmentWithdrawalModal(${si}, ${ii}, ${w.id})" class="text-sm">✏️</button>

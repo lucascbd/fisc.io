@@ -3118,7 +3118,7 @@ def investments_summary(db: Session = Depends(get_db), current_user: User = Depe
         } for a in sorted(p["apps"], key=lambda a: (a.application_date, a.id))]
         withdrawals = [{
             "id": w.id, "amount": float(w.amount), "withdrawal_date": w.withdrawal_date.isoformat(),
-            **res["withdrawals"].get(w.id, {"gross": 0.0, "ir": 0.0, "net": 0.0}),
+            **res["withdrawals"].get(w.id, {"gross": 0.0, "ir": 0.0, "iof": 0.0, "net": 0.0}),
         } for w in sorted(p["wds"], key=lambda w: (w.withdrawal_date, w.id), reverse=True)]
         started = [c for c in applications if c["started"]]
         icon = next((a.institution_icon for a in sorted(p["apps"], key=lambda a: a.id, reverse=True)
@@ -3130,6 +3130,7 @@ def investments_summary(db: Session = Depends(get_db), current_user: User = Depe
             "gross_value": sum(c["gross_value"] for c in started),
             "gain": sum(c["gain"] for c in started),
             "ir": sum(c["ir"] for c in started),
+            "iof": sum(c["iof"] for c in started),
             "net_value": sum(c["net_value"] for c in started),
             "available": res["available"],
             "applications": applications,

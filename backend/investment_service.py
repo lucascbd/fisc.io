@@ -6,9 +6,9 @@ Modelo (por "carteira" = tipo de investimento + instituição):
 - Resgates são informados pelo valor líquido e seguem a ordem do banco: menor alíquota de IR
   primeiro; no empate, a aplicação mais recente (menos rendimento embutido); aplicações com menos de
   30 dias (IOF) por último. O bruto é calculado a partir do líquido; dentro de cada aplicação o
-  resgate é proporcional e o IR incide só sobre a parcela de rendimento, com a alíquota pelos dias
-  corridos daquela aplicação.
-- Valor líquido = valor bruto − IR que seria pago resgatando tudo naquela data.
+  resgate é proporcional e os impostos incidem só sobre a parcela de rendimento, pelos dias
+  corridos daquela aplicação: IOF regressivo nos primeiros 29 dias e IR sobre (rendimento − IOF).
+- Valor líquido = valor bruto − IR − IOF que seriam pagos resgatando tudo naquela data.
 - Base protegida: soma dos aportes corrigida mês a mês pelo IPCA. O que exceder essa base
   (valor líquido − base) é o que pode ser sacado sem perder poder de compra. Saques acima do
   excedente reduzem a base.
@@ -30,6 +30,10 @@ WHERE NOT EXISTS (SELECT 1 FROM ir_tax_rates WHERE investment_type = 'CDB')
 
 _EPS = 1e-9
 
+# IOF regressivo (Decreto 6.306/2007): % do rendimento por dias corridos (0–29); a partir de 30, isento.
+IOF_TABLE = (100, 96, 93, 90, 86, 83, 80, 76, 73, 70, 66, 63, 60, 56, 53, 50,
+             46, 43, 40, 36, 33, 30, 26, 23, 20, 16, 13, 10, 6, 3)
+
 
 def ir_rate(rates, inv_type: str, days: int) -> float:
     """rates: lista de (tipo, min_days, max_days|None, % )."""
@@ -37,6 +41,19 @@ def ir_rate(rates, inv_type: str, days: int) -> float:
         if t == inv_type and days >= mn and (mx is None or days <= mx):
             return r
     return 0.0
+
+
+def iof_rate(days: int) -> float:
+    return float(IOF_TABLE[days]) if 0 <= days < len(IOF_TABLE) else 0.0
+
+
+def _taxes(a, gain: float, rates, on: date):
+    """(IR, IOF) sobre `gain` de rendimento da aplicação `a` resgatado em `on`."""
+    if gain <= 0:
+        return 0.0, 0.0
+    days = (on - a.start).days
+    iof = gain * iof_rate(days) / 100
+    return (gain - iof) * ir_rate(rates, a.type, days) / 100, iof
 
 
 class _App:
@@ -48,8 +65,8 @@ class _App:
 
 
 def _net(a: _App, rates, on: date) -> float:
-    gain = max(0.0, a.value - a.basis)
-    return a.value - gain * ir_rate(rates, a.type, (on - a.start).days) / 100
+    ir, iof = _taxes(a, a.value - a.basis, rates, on)
+    return a.value - ir - iof
 
 
 IOF_DAYS = 30
@@ -63,7 +80,7 @@ def redemption_order(active, rates, on: date):
 
 
 def _redeem(ordered, gross: float, rates, on: date):
-    taken = ir_total = 0.0
+    taken = ir_total = iof_total = 0.0
     for a in ordered:
         if gross <= _EPS:
             break
@@ -71,12 +88,14 @@ def _redeem(ordered, gross: float, rates, on: date):
             continue
         take = min(gross, a.value)
         basis_taken = a.basis * take / a.value
-        ir_total += max(0.0, take - basis_taken) * ir_rate(rates, a.type, (on - a.start).days) / 100
+        ir, iof = _taxes(a, take - basis_taken, rates, on)
+        ir_total += ir
+        iof_total += iof
         a.value -= take
         a.basis -= basis_taken
         gross -= take
         taken += take
-    return taken, ir_total
+    return taken, ir_total, iof_total
 
 
 def gross_for_net(ordered, net_target: float, rates, on: date) -> float:
@@ -113,7 +132,8 @@ def simulate_pool(apps, withdrawals, selic: dict, ipca: dict, rates, today: date
         return _pool_result(objs, active, months, wd_details, rates, today)
 
     base = b_start = nv_start = available = 0.0
-    acc = dict.fromkeys(("contributions", "gross_yield", "withdrawals_gross", "withdrawals_ir", "withdrawals_net"), 0.0)
+    acc = dict.fromkeys(("contributions", "gross_yield", "withdrawals_gross", "withdrawals_ir", "withdrawals_iof",
+                         "withdrawals_net"), 0.0)
 
     def month_known(y, m):
         return y * 100 + m in ipca and (y, m) != (today.year, today.month)
@@ -133,6 +153,7 @@ def simulate_pool(apps, withdrawals, selic: dict, ipca: dict, rates, today: date
                 "contributions": acc["contributions"],
                 "withdrawals_gross": acc["withdrawals_gross"],
                 "withdrawals_ir": acc["withdrawals_ir"],
+                "withdrawals_iof": acc["withdrawals_iof"],
                 "withdrawals_net": acc["withdrawals_net"],
                 "gross_yield": acc["gross_yield"],
                 "ir": acc["gross_yield"] - net_yield,
@@ -170,13 +191,14 @@ def simulate_pool(apps, withdrawals, selic: dict, ipca: dict, rates, today: date
             else:  # rendimento do mês ainda sem IPCA não conta como excedente
                 excess = nv_start + acc["contributions"] - acc["withdrawals_net"] - base
             ordered = redemption_order(active, rates, d)
-            gross, ir = _redeem(ordered, gross_for_net(ordered, w["amount"], rates, d), rates, d)
-            net = gross - ir
+            gross, ir, iof = _redeem(ordered, gross_for_net(ordered, w["amount"], rates, d), rates, d)
+            net = gross - ir - iof
             base -= max(0.0, net - max(0.0, excess))
             acc["withdrawals_gross"] += gross
             acc["withdrawals_ir"] += ir
+            acc["withdrawals_iof"] += iof
             acc["withdrawals_net"] += net
-            wd_details[w["id"]] = {"gross": gross, "ir": ir, "net": net}
+            wd_details[w["id"]] = {"gross": gross, "ir": ir, "iof": iof, "net": net}
             wi += 1
 
         if d < today:
@@ -199,19 +221,18 @@ def _pool_result(objs, active, months, wd_details, rates, today, available=0.0):
         if a.id in started:
             days = (today - a.start).days
             rate = ir_rate(rates, a.type, days)
-            gain = max(0.0, a.value - a.basis)
-            ir = gain * rate / 100
+            ir, iof = _taxes(a, a.value - a.basis, rates, today)
             apps_out.append({
                 "id": a.id, "started": True, "days": days, "ir_rate": rate,
                 "gross_value": a.value, "basis": a.basis, "gain": a.value - a.basis,
-                "ir": ir, "net_value": a.value - ir,
+                "ir": ir, "iof": iof, "net_value": a.value - ir - iof,
                 "redeemed_pct": 100 * (1 - a.basis / a.amount) if a.amount else 0.0,
             })
         else:
             apps_out.append({
                 "id": a.id, "started": False, "days": 0, "ir_rate": ir_rate(rates, a.type, 0),
                 "gross_value": a.amount, "basis": a.amount, "gain": 0.0,
-                "ir": 0.0, "net_value": a.amount, "redeemed_pct": 0.0,
+                "ir": 0.0, "iof": 0.0, "net_value": a.amount, "redeemed_pct": 0.0,
             })
     return {
         "applications": apps_out,
@@ -222,7 +243,7 @@ def _pool_result(objs, active, months, wd_details, rates, today, available=0.0):
 
 
 MONTH_SUM_FIELDS = (
-    "contributions", "withdrawals_gross", "withdrawals_ir", "withdrawals_net", "gross_yield", "ir",
+    "contributions", "withdrawals_gross", "withdrawals_ir", "withdrawals_iof", "withdrawals_net", "gross_yield", "ir",
     "net_yield", "inflation", "above_inflation", "gross_value", "net_value", "protected", "available",
 )
 
