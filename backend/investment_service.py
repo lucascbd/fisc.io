@@ -3,11 +3,11 @@
 Modelo (por "carteira" = tipo de investimento + instituição):
 - Cada aplicação rende, a cada dia útil d, `valor × selic_d% × cdi_pct%` (Selic como proxy do CDI).
   O dia da aplicação rende; o dia do resgate e "hoje" não (valor de abertura do dia).
-- Resgates (valor bruto) saem de uma aplicação específica, quando informada, ou seguem a ordem do
-  banco: menor alíquota de IR primeiro; no empate, a aplicação mais recente (menos rendimento
-  embutido); aplicações com menos de 30 dias (IOF) por último. Dentro de cada aplicação o resgate é
-  proporcional e o IR incide só sobre a parcela de rendimento, com a alíquota pelos dias corridos
-  daquela aplicação.
+- Resgates são informados pelo valor líquido e seguem a ordem do banco: menor alíquota de IR
+  primeiro; no empate, a aplicação mais recente (menos rendimento embutido); aplicações com menos de
+  30 dias (IOF) por último. O bruto é calculado a partir do líquido; dentro de cada aplicação o
+  resgate é proporcional e o IR incide só sobre a parcela de rendimento, com a alíquota pelos dias
+  corridos daquela aplicação.
 - Valor líquido = valor bruto − IR que seria pago resgatando tudo naquela data.
 - Base protegida: soma dos aportes corrigida mês a mês pelo IPCA. O que exceder essa base
   (valor líquido − base) é o que pode ser sacado sem perder poder de compra. Saques acima do
@@ -29,7 +29,6 @@ WHERE NOT EXISTS (SELECT 1 FROM ir_tax_rates WHERE investment_type = 'CDB')
 """
 
 _EPS = 1e-9
-RESIDUAL_PCT = 0.5  # sobra < 0,5% do aplicado após resgate vinculado = aplicação encerrada
 
 
 def ir_rate(rates, inv_type: str, days: int) -> float:
@@ -63,7 +62,7 @@ def redemption_order(active, rates, on: date):
     return sorted(active, key=key)
 
 
-def _redeem(ordered, gross: float, rates, on: date, close_residual=False):
+def _redeem(ordered, gross: float, rates, on: date):
     taken = ir_total = 0.0
     for a in ordered:
         if gross <= _EPS:
@@ -75,17 +74,15 @@ def _redeem(ordered, gross: float, rates, on: date, close_residual=False):
         ir_total += max(0.0, take - basis_taken) * ir_rate(rates, a.type, (on - a.start).days) / 100
         a.value -= take
         a.basis -= basis_taken
-        if close_residual and a.value < a.amount * RESIDUAL_PCT / 100:
-            a.value = a.basis = 0.0  # sobra é desvio do modelo, não dinheiro na conta
         gross -= take
         taken += take
     return taken, ir_total
 
 
-def gross_for_net(active, net_target: float, rates, on: date, ordered=None) -> float:
-    """Valor bruto a resgatar (na ordem do banco, ou em `ordered`) para receber `net_target` líquido."""
+def gross_for_net(ordered, net_target: float, rates, on: date) -> float:
+    """Valor bruto a resgatar, na ordem dada, para receber `net_target` líquido."""
     remaining, gross = net_target, 0.0
-    for a in (ordered if ordered is not None else redemption_order(active, rates, on)):
+    for a in ordered:
         if remaining <= _EPS:
             break
         if a.value <= _EPS:
@@ -101,7 +98,7 @@ def gross_for_net(active, net_target: float, rates, on: date, ordered=None) -> f
 def simulate_pool(apps, withdrawals, selic: dict, ipca: dict, rates, today: date):
     """
     apps:        [{id, investment_type, cdi_pct, amount, application_date}]
-    withdrawals: [{id, amount, withdrawal_date, investment_id|None, is_net}]  (is_net: amount é o líquido creditado)
+    withdrawals: [{id, amount (líquido), withdrawal_date}]
     selic:       {date: % ao dia}
     ipca:        {YYYYMM: % no mês}
     rates:       [(tipo, min_days, max_days, %)]
@@ -172,10 +169,8 @@ def simulate_pool(apps, withdrawals, selic: dict, ipca: dict, rates, today: date
                 excess = sum(_net(a, rates, d) for a in active) - base
             else:  # rendimento do mês ainda sem IPCA não conta como excedente
                 excess = nv_start + acc["contributions"] - acc["withdrawals_net"] - base
-            target = w.get("investment_id")
-            ordered = [a for a in active if a.id == target] if target else redemption_order(active, rates, d)
-            amount = gross_for_net(active, w["amount"], rates, d, ordered) if w.get("is_net") else w["amount"]
-            gross, ir = _redeem(ordered, amount, rates, d, close_residual=bool(target))
+            ordered = redemption_order(active, rates, d)
+            gross, ir = _redeem(ordered, gross_for_net(ordered, w["amount"], rates, d), rates, d)
             net = gross - ir
             base -= max(0.0, net - max(0.0, excess))
             acc["withdrawals_gross"] += gross
@@ -218,14 +213,11 @@ def _pool_result(objs, active, months, wd_details, rates, today, available=0.0):
                 "gross_value": a.amount, "basis": a.amount, "gain": 0.0,
                 "ir": 0.0, "net_value": a.amount, "redeemed_pct": 0.0,
             })
-    suggest_gross = gross_for_net(active, available, rates, today) if available > 0.005 else 0.0
     return {
         "applications": apps_out,
         "withdrawals": wd_details,
         "months": months,
         "available": available,
-        "suggest_gross": suggest_gross,
-        "suggest_ir": max(0.0, suggest_gross - available) if suggest_gross else 0.0,
     }
 
 

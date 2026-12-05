@@ -56,9 +56,8 @@ _safe_add_column('CREATE INDEX IF NOT EXISTS idx_ipca_d1 ON ipca ("D1C", "D1N")'
 _safe_add_column('CREATE INDEX IF NOT EXISTS idx_ipca_d3 ON ipca ("D3C")')
 _safe_add_column('CREATE INDEX IF NOT EXISTS idx_ipca_d4 ON ipca ("D4C", "D4N")')
 _safe_add_column(investment_service.IR_SEED_SQL)
-_safe_add_column("ALTER TABLE investment_withdrawals ADD COLUMN IF NOT EXISTS investment_id INTEGER REFERENCES investments(id) ON DELETE CASCADE")
-_safe_add_column("CREATE INDEX IF NOT EXISTS ix_investment_withdrawals_investment_id ON investment_withdrawals (investment_id)")
-_safe_add_column("ALTER TABLE investment_withdrawals ADD COLUMN IF NOT EXISTS is_net BOOLEAN NOT NULL DEFAULT FALSE")
+_safe_add_column("ALTER TABLE investment_withdrawals DROP COLUMN IF EXISTS is_net")
+_safe_add_column("ALTER TABLE investment_withdrawals DROP COLUMN IF EXISTS investment_id")
 
 # ── TTL cache em memória (invalida por prefixo) ──────────────────────────────
 _ttl_cache: dict = {}
@@ -3058,8 +3057,6 @@ class InvestmentWithdrawalIn(BaseModel):
     institution: str
     amount: float
     withdrawal_date: str
-    investment_id: Optional[int] = None
-    is_net: bool = False
 
 
 def _parse_past_date(value: str, label: str) -> date:
@@ -3093,8 +3090,7 @@ def _app_input(a: Investment) -> dict:
 
 
 def _wd_input(w: InvestmentWithdrawal) -> dict:
-    return {"id": w.id, "amount": float(w.amount), "withdrawal_date": w.withdrawal_date,
-            "investment_id": w.investment_id, "is_net": bool(w.is_net)}
+    return {"id": w.id, "amount": float(w.amount), "withdrawal_date": w.withdrawal_date}
 
 
 @app.get(f"{settings.API_V1_PREFIX}/investments/summary")
@@ -3120,11 +3116,8 @@ def investments_summary(db: Session = Depends(get_db), current_user: User = Depe
             "application_date": a.application_date.isoformat(), "notes": a.notes,
             "institution_icon": a.institution_icon, **calc[a.id],
         } for a in sorted(p["apps"], key=lambda a: (a.application_date, a.id))]
-        app_dates = {a.id: a.application_date.isoformat() for a in p["apps"]}
         withdrawals = [{
             "id": w.id, "amount": float(w.amount), "withdrawal_date": w.withdrawal_date.isoformat(),
-            "investment_id": w.investment_id, "application_date": app_dates.get(w.investment_id),
-            "is_net": bool(w.is_net),
             **res["withdrawals"].get(w.id, {"gross": 0.0, "ir": 0.0, "net": 0.0}),
         } for w in sorted(p["wds"], key=lambda w: (w.withdrawal_date, w.id), reverse=True)]
         started = [c for c in applications if c["started"]]
@@ -3139,8 +3132,6 @@ def investments_summary(db: Session = Depends(get_db), current_user: User = Depe
             "ir": sum(c["ir"] for c in started),
             "net_value": sum(c["net_value"] for c in started),
             "available": res["available"],
-            "suggest_gross": res["suggest_gross"],
-            "suggest_ir": res["suggest_ir"],
             "applications": applications,
             "withdrawals": withdrawals,
         })
@@ -3197,8 +3188,6 @@ def update_investment(investment_id: int, data: InvestmentIn, db: Session = Depe
     inv.investment_type, inv.institution = data.investment_type, data.institution.strip()
     inv.institution_icon, inv.cdi_pct, inv.amount = data.institution_icon or None, data.cdi_pct, data.amount
     inv.application_date, inv.notes = d, data.notes or None
-    db.query(InvestmentWithdrawal).filter(InvestmentWithdrawal.investment_id == inv.id).update(
-        {"institution": inv.institution, "investment_type": inv.investment_type})
     # Renomear a instituição da única aplicação restante leva os resgates junto
     if old_inst != inv.institution and not db.query(Investment).filter(
             Investment.user_id == current_user.id, Investment.institution == old_inst,
@@ -3228,18 +3217,11 @@ def delete_investment(investment_id: int, db: Session = Depends(get_db), current
 
 
 def _check_withdrawal(db: Session, user_id: int, data: InvestmentWithdrawalIn, exclude_id: Optional[int] = None) -> date:
-    """Valida o resgate e preenche tipo/instituição a partir da aplicação vinculada."""
+    """Valida o resgate (valor líquido) contra o saldo líquido da carteira na data."""
     if data.amount <= 0:
         raise HTTPException(status_code=422, detail="Valor do resgate deve ser positivo.")
     d = _parse_past_date(data.withdrawal_date, "Data do resgate")
     apps, wds, rates, selic, ipca = _investment_inputs(db, user_id)
-    if data.investment_id:
-        target = next((a for a in apps if a.id == data.investment_id), None)
-        if not target:
-            raise HTTPException(status_code=404, detail="Aplicação não encontrada.")
-        if target.application_date > d:
-            raise HTTPException(status_code=422, detail="O resgate é anterior à data da aplicação.")
-        data.investment_type, data.institution = target.investment_type, target.institution
     pool_apps = [_app_input(a) for a in apps
                  if a.investment_type == data.investment_type and a.institution == data.institution]
     if not pool_apps:
@@ -3248,12 +3230,10 @@ def _check_withdrawal(db: Session, user_id: int, data: InvestmentWithdrawalIn, e
                 if w.investment_type == data.investment_type and w.institution == data.institution
                 and w.withdrawal_date <= d and w.id != exclude_id]
     res = investment_service.simulate_pool(pool_apps, pool_wds, selic, ipca, rates, d)
-    kind = "net_value" if data.is_net else "gross_value"
-    balance = sum(c[kind] for c in res["applications"]
-                  if c["started"] and (not data.investment_id or c["id"] == data.investment_id))
+    balance = sum(c["net_value"] for c in res["applications"] if c["started"])
     if data.amount > balance + 0.01:
-        raise HTTPException(status_code=422,
-                            detail=f"Saldo {'líquido' if data.is_net else 'bruto'} em {d.strftime('%d/%m/%Y')} é R$ {balance:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."))
+        brl = f"{balance:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+        raise HTTPException(status_code=422, detail=f"Saldo líquido em {d.strftime('%d/%m/%Y')} é R$ {brl}")
     return d
 
 
@@ -3261,8 +3241,7 @@ def _check_withdrawal(db: Session, user_id: int, data: InvestmentWithdrawalIn, e
 def create_investment_withdrawal(data: InvestmentWithdrawalIn, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     d = _check_withdrawal(db, current_user.id, data)
     w = InvestmentWithdrawal(user_id=current_user.id, investment_type=data.investment_type,
-                             institution=data.institution, amount=data.amount, withdrawal_date=d,
-                             investment_id=data.investment_id or None, is_net=data.is_net)
+                             institution=data.institution, amount=data.amount, withdrawal_date=d)
     db.add(w)
     db.commit()
     return {"id": w.id}
@@ -3276,8 +3255,7 @@ def update_investment_withdrawal(withdrawal_id: int, data: InvestmentWithdrawalI
         raise HTTPException(status_code=404, detail="Resgate não encontrado.")
     d = _check_withdrawal(db, current_user.id, data, exclude_id=w.id)
     w.investment_type, w.institution = data.investment_type, data.institution
-    w.amount, w.withdrawal_date, w.investment_id = data.amount, d, data.investment_id or None
-    w.is_net = data.is_net
+    w.amount, w.withdrawal_date = data.amount, d
     db.commit()
     return {"ok": True}
 

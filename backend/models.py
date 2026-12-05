@@ -303,15 +303,13 @@ class Investment(Base):
 
 
 class InvestmentWithdrawal(Base):
-    """Resgates (valor bruto) — de uma aplicação específica ou, sem ela, na ordem de menor IR"""
+    """Resgates pelo valor líquido — saem das aplicações na ordem do banco (menor IR primeiro)"""
     __tablename__ = "investment_withdrawals"
 
     id              = Column(Integer, primary_key=True, index=True)
     user_id         = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    investment_id   = Column(Integer, ForeignKey("investments.id", ondelete="CASCADE"), nullable=True, index=True)
     investment_type = Column(String(20), nullable=False, default="CDB")
     institution     = Column(String(100), nullable=False)
     amount          = Column(Numeric(14, 2), nullable=False)
-    is_net          = Column(Boolean, nullable=False, default=False)  # amount = líquido creditado
     withdrawal_date = Column(Date, nullable=False)
     created_at      = Column(DateTime(timezone=True), server_default=func.now())

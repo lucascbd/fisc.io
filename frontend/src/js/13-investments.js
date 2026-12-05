@@ -123,7 +123,7 @@
                         </div>
                     </div>
                 </div>`;
-            const isDone = a => a.redeemed_pct >= 99.99;
+            const isDone = a => a.redeemed_pct >= 99.99 || a.gross_value < 1;
             const done = inst.applications.filter(isDone);
             const doneOpen = window._inv.redeemedOpen.has(`${si}:${inst.institution}`);
             const apps = inst.applications.filter(a => !isDone(a)).map(row).join('') + (done.length ? `
@@ -138,9 +138,8 @@
                 ${inst.withdrawals.map(w => `
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid ${t.border};">
                         <div>
-                            <p class="text-sm">${_invDate(w.withdrawal_date)} · bruto ${_invMoney(w.gross)}</p>
-                            <p class="text-xs" style="color:${t.sub};">${w.application_date ? `da aplicação de ${_invDate(w.application_date)}` : 'automático (menor IR)'}${w.is_net ? ' · informado pelo líquido' : ''}</p>
-                            <p class="text-xs" style="color:${t.sub};">IR ${_invMoney(w.ir)} · líquido ${_invMoney(w.net)}</p>
+                            <p class="text-sm">${_invDate(w.withdrawal_date)} · ${_invMoney(w.amount)}</p>
+                            <p class="text-xs" style="color:${t.sub};">bruto ${_invMoney(w.gross)} · IR ${_invMoney(w.ir)}</p>
                         </div>
                         <div style="display:flex;gap:10px;flex-shrink:0;">
                             <button onclick="showInvestmentWithdrawalModal(${si}, ${ii}, ${w.id})" class="text-sm">✏️</button>
@@ -149,7 +148,7 @@
                     </div>`).join('')}` : '';
 
             const suggestion = inst.available > 0.005
-                ? `Para sacar <b>${_invMoney(inst.available)}</b> líquido sem perder para a inflação, resgate <b>${_invMoney(inst.suggest_gross)}</b> bruto (IR ${_invMoney(inst.suggest_ir)}, saindo primeiro das aplicações com menor alíquota).`
+                ? `Você pode resgatar até <b>${_invMoney(inst.available)}</b> sem perder para a inflação.`
                 : `Os rendimentos líquidos ainda não superam a inflação acumulada — nada a sacar sem perder poder de compra.`;
 
             return `
@@ -388,7 +387,7 @@
             window._inv.withdrawEditId = w ? w.id : null;
             const inputStyle = `width:100%;padding:10px 14px;border:1px solid ${t.border};border-radius:10px;font-size:0.95rem;background:${t.inputBg};color:${t.txt};box-sizing:border-box;`;
             const label = txt => `<label style="font-size:0.82rem;color:${t.sub};display:block;margin-bottom:5px;">${txt}</label>`;
-            const suggested = inst.suggest_gross > 0 ? inst.suggest_gross.toFixed(2) : '';
+            const suggested = inst.available > 0.005 ? inst.available.toFixed(2) : '';
 
             _invOpenModal('🏧', w ? 'Editar resgate' : 'Registrar resgate', `
                 <form onsubmit="saveInvestmentWithdrawal(event)" style="display:flex;flex-direction:column;gap:16px;">
@@ -396,27 +395,13 @@
                         ${_invIcon(inst.institution_icon, 30)}
                         <div>
                             <p class="font-bold">${_invEsc(inst.institution)}</p>
-                            <p class="text-xs" style="color:${t.sub};">${_invEsc(sec.investment_type)} · saldo bruto ${_invMoney(inst.gross_value)}</p>
+                            <p class="text-xs" style="color:${t.sub};">${_invEsc(sec.investment_type)} · saldo líquido ${_invMoney(inst.net_value)}</p>
                         </div>
                     </div>
                     <div>
-                        ${label('Aplicação')}
-                        <select id="invw_app" style="${inputStyle}">
-                            <option value="">Automático (menor IR, como o banco)</option>
-                            ${inst.applications.map(a => `<option value="${a.id}" ${w?.investment_id === a.id ? 'selected' : ''}>${_invDate(a.application_date)} · ${_invMoney(a.amount)} · ${fmtPct(a.cdi_pct, a.cdi_pct % 1 ? 2 : 0)}% CDI</option>`).join('')}
-                        </select>
-                    </div>
-                    <div>
-                        ${label('Valor resgatado (R$)')}
-                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-                            <input type="number" id="invw_amount" value="${w ? w.amount : suggested}" step="0.01" min="0.01" required style="${inputStyle}">
-                            <select id="invw_kind" style="${inputStyle}">
-                                <option value="gross" ${w?.is_net ? '' : 'selected'}>Bruto</option>
-                                <option value="net" ${w?.is_net ? 'selected' : ''}>Líquido (creditado)</option>
-                            </select>
-                        </div>
-                        <p style="font-size:11px;color:${t.sub};margin-top:5px;">Use "Líquido" com o valor que caiu na conta corrente; o app calcula o bruto e o IR.</p>
-                        <p style="font-size:11px;color:${t.sub};margin-top:5px;">No automático, o resgate sai primeiro das aplicações com menor alíquota de IR e, no empate, das mais recentes (com menos de 30 dias por último, por causa do IOF). ${suggested && !w ? `Sugestão: ${_invMoney(inst.suggest_gross)} bruto ≈ ${_invMoney(inst.available)} líquido, só o que excede a inflação.` : ''}</p>
+                        ${label('Valor do resgate (R$)')}
+                        <input type="number" id="invw_amount" value="${w ? w.amount : suggested}" step="0.01" min="0.01" required style="${inputStyle}">
+                        <p style="font-size:11px;color:${t.sub};margin-top:5px;">O valor que caiu na conta (o "líquido" do comprovante). O app calcula o IR e de quais aplicações o resgate sai, na mesma ordem do banco.</p>
                     </div>
                     <div>
                         ${label('Data do resgate')}
@@ -433,9 +418,7 @@
             const body = {
                 ...window._inv.withdrawTarget,
                 amount: parseFloat(document.getElementById('invw_amount').value),
-                is_net: document.getElementById('invw_kind').value === 'net',
                 withdrawal_date: document.getElementById('invw_date').value,
-                investment_id: parseInt(document.getElementById('invw_app').value) || null,
             };
             try {
                 const id = window._inv.withdrawEditId;
