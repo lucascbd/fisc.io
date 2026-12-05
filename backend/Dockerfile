@@ -15,9 +15,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # Copiar código (firebase-credentials.json NÃO incluído — vem por volume)
 COPY config.py database.py models.py main.py \
-     expense_service.py firebase_service.py audit_service.py \
+     expense_service.py firebase_service.py audit_service.py investment_service.py \
      generate_recurring.py send_reminders.py \
-     ipca_ingest.py close_faturas.py \
+     ipca_ingest.py selic_ingest.py close_faturas.py \
      cron_entrypoint.sh ./
 
 RUN chmod +x /app/cron_entrypoint.sh

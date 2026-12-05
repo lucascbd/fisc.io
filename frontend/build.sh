@@ -17,6 +17,7 @@ cat src/js/01-core.js \
     src/js/10-swipe.js \
     src/js/11-fab-audit.js \
     src/js/12-pwa-banner.js \
+    src/js/13-investments.js \
     > dist/app.js
 
 cp src/css/app.css dist/app.css

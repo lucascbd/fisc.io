@@ -1,0 +1,240 @@
+"""Rentabilidade de investimentos (CDB % do CDI), IR regressivo, resgates FIFO e proteção contra a inflação.
+
+Modelo (por "carteira" = tipo de investimento + instituição):
+- Cada aplicação rende, a cada dia útil d, `valor × selic_d% × cdi_pct%` (Selic como proxy do CDI).
+  O dia da aplicação rende; o dia do resgate e "hoje" não (valor de abertura do dia).
+- Resgates (valor bruto) consomem as aplicações mais antigas primeiro (FIFO), de forma proporcional
+  dentro de cada aplicação; o IR incide só sobre a parcela de rendimento resgatada, com a alíquota
+  correspondente aos dias corridos daquela aplicação.
+- Valor líquido = valor bruto − IR que seria pago resgatando tudo naquela data.
+- Base protegida: soma dos aportes corrigida mês a mês pelo IPCA. O que exceder essa base
+  (valor líquido − base) é o que pode ser sacado sem perder poder de compra. Saques acima do
+  excedente reduzem a base.
+"""
+import calendar
+from datetime import date, timedelta
+
+IR_SEED_SQL = """
+INSERT INTO ir_tax_rates (investment_type, min_days, max_days, rate)
+SELECT * FROM (VALUES
+    ('CDB', 0,   180,  22.50),
+    ('CDB', 181, 360,  20.00),
+    ('CDB', 361, 720,  17.50),
+    ('CDB', 721, NULL::int, 15.00)
+) v(investment_type, min_days, max_days, rate)
+WHERE NOT EXISTS (SELECT 1 FROM ir_tax_rates WHERE investment_type = 'CDB')
+"""
+
+_EPS = 1e-9
+
+
+def ir_rate(rates, inv_type: str, days: int) -> float:
+    """rates: lista de (tipo, min_days, max_days|None, % )."""
+    for t, mn, mx, r in rates:
+        if t == inv_type and days >= mn and (mx is None or days <= mx):
+            return r
+    return 0.0
+
+
+class _App:
+    __slots__ = ("id", "type", "cdi", "amount", "start", "value", "basis")
+
+    def __init__(self, id, type, cdi, amount, start):
+        self.id, self.type, self.cdi, self.amount, self.start = id, type, cdi, amount, start
+        self.value = self.basis = 0.0
+
+
+def _net(a: _App, rates, on: date) -> float:
+    gain = max(0.0, a.value - a.basis)
+    return a.value - gain * ir_rate(rates, a.type, (on - a.start).days) / 100
+
+
+def _redeem_fifo(active, gross: float, rates, on: date):
+    taken = ir_total = 0.0
+    for a in active:
+        if gross <= _EPS:
+            break
+        if a.value <= _EPS:
+            continue
+        take = min(gross, a.value)
+        basis_taken = a.basis * take / a.value
+        ir_total += max(0.0, take - basis_taken) * ir_rate(rates, a.type, (on - a.start).days) / 100
+        a.value -= take
+        a.basis -= basis_taken
+        gross -= take
+        taken += take
+    return taken, ir_total
+
+
+def gross_for_net(active, net_target: float, rates, on: date) -> float:
+    """Valor bruto a resgatar (FIFO) para receber `net_target` líquido."""
+    remaining, gross = net_target, 0.0
+    for a in active:
+        if remaining <= _EPS:
+            break
+        if a.value <= _EPS:
+            continue
+        net_full = _net(a, rates, on)
+        if remaining <= net_full:
+            return gross + remaining * a.value / net_full
+        gross += a.value
+        remaining -= net_full
+    return gross
+
+
+def _ipca_for(ipca: dict, key: int):
+    if key in ipca:
+        return ipca[key], False
+    older = [k for k in ipca if k < key]
+    return (ipca[max(older)], True) if older else (0.0, True)
+
+
+def simulate_pool(apps, withdrawals, selic: dict, ipca: dict, rates, today: date):
+    """
+    apps:        [{id, investment_type, cdi_pct, amount, application_date}]
+    withdrawals: [{id, amount, withdrawal_date}]
+    selic:       {date: % ao dia}
+    ipca:        {YYYYMM: % no mês}
+    rates:       [(tipo, min_days, max_days, %)]
+    """
+    objs = sorted(
+        (_App(a["id"], a["investment_type"], a["cdi_pct"], a["amount"], a["application_date"]) for a in apps),
+        key=lambda a: (a.start, a.id),
+    )
+    wds = sorted(withdrawals, key=lambda w: (w["withdrawal_date"], w["id"]))
+    active, months, wd_details = [], [], {}
+    if not objs or objs[0].start > today:
+        return _pool_result(objs, active, months, wd_details, rates, today)
+
+    base = b_start = nv_start = 0.0
+    acc = dict.fromkeys(("contributions", "gross_yield", "withdrawals_gross", "withdrawals_ir", "withdrawals_net"), 0.0)
+
+    def close_month(y, m, snap, partial):
+        nonlocal base, b_start, nv_start
+        rate, est = _ipca_for(ipca, y * 100 + m)
+        if partial:
+            frac = (snap - date(y, m, 1)).days / calendar.monthrange(y, m)[1]
+            eff = (1 + rate / 100) ** frac - 1
+        else:
+            eff = rate / 100
+        nv_end = sum(_net(a, rates, snap) for a in active)
+        net_yield = nv_end - nv_start - acc["contributions"] + acc["withdrawals_net"]
+        inflation = b_start * eff
+        base += inflation
+        months.append({
+            "month": f"{y}-{m:02d}",
+            "partial": partial,
+            "ipca": rate,
+            "ipca_estimated": est,
+            "ipca_applied": eff * 100,
+            "contributions": acc["contributions"],
+            "withdrawals_gross": acc["withdrawals_gross"],
+            "withdrawals_ir": acc["withdrawals_ir"],
+            "withdrawals_net": acc["withdrawals_net"],
+            "gross_yield": acc["gross_yield"],
+            "ir": acc["gross_yield"] - net_yield,
+            "net_yield": net_yield,
+            "inflation": inflation,
+            "above_inflation": net_yield - inflation,
+            "gross_value": sum(a.value for a in active),
+            "net_value": nv_end,
+            "protected": base,
+            "available": nv_end - base,
+        })
+        nv_start, b_start = nv_end, base
+        for k in acc:
+            acc[k] = 0.0
+
+    ai = wi = 0
+    d = objs[0].start
+    cur = (d.year, d.month)
+    while d <= today:
+        if (d.year, d.month) != cur:
+            close_month(*cur, d, False)
+            cur = (d.year, d.month)
+
+        while ai < len(objs) and objs[ai].start == d:
+            a = objs[ai]
+            a.value = a.basis = a.amount
+            active.append(a)
+            base += a.amount
+            acc["contributions"] += a.amount
+            ai += 1
+
+        while wi < len(wds) and wds[wi]["withdrawal_date"] <= d:
+            w = wds[wi]
+            nv_before = sum(_net(a, rates, d) for a in active)
+            gross, ir = _redeem_fifo(active, w["amount"], rates, d)
+            net = gross - ir
+            base -= max(0.0, net - max(0.0, nv_before - base))
+            acc["withdrawals_gross"] += gross
+            acc["withdrawals_ir"] += ir
+            acc["withdrawals_net"] += net
+            wd_details[w["id"]] = {"gross": gross, "ir": ir, "net": net}
+            wi += 1
+
+        if d < today:
+            r = selic.get(d)
+            if r:
+                for a in active:
+                    inc = a.value * r / 100 * a.cdi / 100
+                    a.value += inc
+                    acc["gross_yield"] += inc
+        d += timedelta(days=1)
+
+    close_month(*cur, today, True)
+    return _pool_result(objs, active, months, wd_details, rates, today)
+
+
+def _pool_result(objs, active, months, wd_details, rates, today):
+    started = {a.id for a in active}
+    apps_out = []
+    for a in objs:
+        if a.id in started:
+            days = (today - a.start).days
+            rate = ir_rate(rates, a.type, days)
+            gain = max(0.0, a.value - a.basis)
+            ir = gain * rate / 100
+            apps_out.append({
+                "id": a.id, "started": True, "days": days, "ir_rate": rate,
+                "gross_value": a.value, "basis": a.basis, "gain": a.value - a.basis,
+                "ir": ir, "net_value": a.value - ir,
+                "redeemed_pct": 100 * (1 - a.basis / a.amount) if a.amount else 0.0,
+            })
+        else:
+            apps_out.append({
+                "id": a.id, "started": False, "days": 0, "ir_rate": ir_rate(rates, a.type, 0),
+                "gross_value": a.amount, "basis": a.amount, "gain": 0.0,
+                "ir": 0.0, "net_value": a.amount, "redeemed_pct": 0.0,
+            })
+    available = months[-1]["available"] if months else 0.0
+    suggest_gross = gross_for_net(active, available, rates, today) if available > 0.005 else 0.0
+    return {
+        "applications": apps_out,
+        "withdrawals": wd_details,
+        "months": months,
+        "available": available,
+        "suggest_gross": suggest_gross,
+        "suggest_ir": max(0.0, suggest_gross - available) if suggest_gross else 0.0,
+    }
+
+
+MONTH_SUM_FIELDS = (
+    "contributions", "withdrawals_gross", "withdrawals_ir", "withdrawals_net", "gross_yield", "ir",
+    "net_yield", "inflation", "above_inflation", "gross_value", "net_value", "protected", "available",
+)
+
+
+def merge_months(pools_months):
+    """Soma as séries mensais de várias carteiras. Carteiras que já existiam e não têm o mês
+    (iniciadas depois) simplesmente não contribuem."""
+    out = {}
+    for months in pools_months:
+        for m in months:
+            t = out.get(m["month"])
+            if t is None:
+                out[m["month"]] = dict(m)
+            else:
+                for f in MONTH_SUM_FIELDS:
+                    t[f] += m[f]
+    return [out[k] for k in sorted(out)]

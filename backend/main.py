@@ -4,7 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import func, extract, or_
+from sqlalchemy import func, extract, or_, text
 from datetime import datetime, timedelta, date
 from jose import JWTError, jwt
 from typing import List, Optional
@@ -20,9 +20,10 @@ from decimal import Decimal
 
 from config import settings
 from database import Base, engine, get_db
-from models import User, Category, SplitProfile, SplitProfileUser, Expense, ExpenseSplit, DeviceToken, Target, RecurringExpense, PaymentMethod, Income, PluggyAccount
+from models import User, Category, SplitProfile, SplitProfileUser, Expense, ExpenseSplit, DeviceToken, Target, RecurringExpense, PaymentMethod, Income, PluggyAccount, IrTaxRate, SelicDaily, Investment, InvestmentWithdrawal
 from expense_service import ExpenseService
 from firebase_service import FirebaseService
+import investment_service
 
 # Create tables
 Base.metadata.create_all(bind=engine)
@@ -54,6 +55,7 @@ _safe_add_column("CREATE INDEX IF NOT EXISTS idx_recurring_created_by ON recurri
 _safe_add_column('CREATE INDEX IF NOT EXISTS idx_ipca_d1 ON ipca ("D1C", "D1N")')
 _safe_add_column('CREATE INDEX IF NOT EXISTS idx_ipca_d3 ON ipca ("D3C")')
 _safe_add_column('CREATE INDEX IF NOT EXISTS idx_ipca_d4 ON ipca ("D4C", "D4N")')
+_safe_add_column(investment_service.IR_SEED_SQL)
 
 # ── TTL cache em memória (invalida por prefixo) ──────────────────────────────
 _ttl_cache: dict = {}
@@ -3025,6 +3027,244 @@ def delete_income(income_id: int, db: Session = Depends(get_db), _: User = Depen
     db.delete(inc)
     db.commit()
     return {"ok": True}
+
+# ============================================================================
+# INVESTIMENTOS (CDB % do CDI) — IR regressivo, resgates FIFO, IPCA
+# ============================================================================
+
+INVESTMENT_TYPES = ("CDB",)
+_IPCA_BRASIL, _IPCA_VAR_MENSAL, _IPCA_INDICE_GERAL = 1, 63, 7169
+
+
+def _today_brt() -> date:
+    return (datetime.utcnow() - timedelta(hours=3)).date()
+
+
+class InvestmentIn(BaseModel):
+    investment_type: str = "CDB"
+    institution: str
+    institution_icon: Optional[str] = None
+    cdi_pct: float
+    amount: float
+    application_date: str
+    notes: Optional[str] = None
+
+
+class InvestmentWithdrawalIn(BaseModel):
+    investment_type: str = "CDB"
+    institution: str
+    amount: float
+    withdrawal_date: str
+
+
+def _parse_past_date(value: str, label: str) -> date:
+    try:
+        d = date.fromisoformat(value)
+    except ValueError:
+        raise HTTPException(status_code=422, detail=f"{label} inválida.")
+    if d > _today_brt():
+        raise HTTPException(status_code=422, detail=f"{label} não pode ser futura.")
+    return d
+
+
+def _investment_inputs(db: Session, user_id: int):
+    apps = db.query(Investment).filter(Investment.user_id == user_id).all()
+    wds = db.query(InvestmentWithdrawal).filter(InvestmentWithdrawal.user_id == user_id).all()
+    rates = [(r.investment_type, r.min_days, r.max_days, float(r.rate))
+             for r in db.query(IrTaxRate).order_by(IrTaxRate.investment_type, IrTaxRate.min_days).all()]
+    selic = {}
+    if apps:
+        first = min(a.application_date for a in apps)
+        selic = {r.date: float(r.rate) for r in db.query(SelicDaily).filter(SelicDaily.date >= first).all()}
+    ipca = {int(r[0]): float(r[1]) for r in db.execute(text(
+        'SELECT "D3C", "V" FROM ipca WHERE "D1C" = :loc AND "D2C" = :var AND "D4C" = :cat AND "V" IS NOT NULL'
+    ), {"loc": _IPCA_BRASIL, "var": _IPCA_VAR_MENSAL, "cat": _IPCA_INDICE_GERAL}).fetchall()}
+    return apps, wds, rates, selic, ipca
+
+
+def _app_input(a: Investment) -> dict:
+    return {"id": a.id, "investment_type": a.investment_type, "cdi_pct": float(a.cdi_pct),
+            "amount": float(a.amount), "application_date": a.application_date}
+
+
+def _wd_input(w: InvestmentWithdrawal) -> dict:
+    return {"id": w.id, "amount": float(w.amount), "withdrawal_date": w.withdrawal_date}
+
+
+@app.get(f"{settings.API_V1_PREFIX}/investments/summary")
+def investments_summary(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    apps, wds, rates, selic, ipca = _investment_inputs(db, current_user.id)
+    today = _today_brt()
+
+    pools: dict = {}
+    for a in apps:
+        pools.setdefault((a.investment_type, a.institution), {"apps": [], "wds": []})["apps"].append(a)
+    for w in wds:
+        pools.setdefault((w.investment_type, w.institution), {"apps": [], "wds": []})["wds"].append(w)
+
+    sections: dict = {}
+    all_months = []
+    for (inv_type, inst), p in sorted(pools.items(), key=lambda kv: (kv[0][0], kv[0][1].lower())):
+        res = investment_service.simulate_pool([_app_input(a) for a in p["apps"]],
+                                               [_wd_input(w) for w in p["wds"]], selic, ipca, rates, today)
+        all_months.append(res["months"])
+        calc = {c["id"]: c for c in res["applications"]}
+        applications = [{
+            "id": a.id, "cdi_pct": float(a.cdi_pct), "amount": float(a.amount),
+            "application_date": a.application_date.isoformat(), "notes": a.notes,
+            "institution_icon": a.institution_icon, **calc[a.id],
+        } for a in sorted(p["apps"], key=lambda a: (a.application_date, a.id))]
+        withdrawals = [{
+            "id": w.id, "amount": float(w.amount), "withdrawal_date": w.withdrawal_date.isoformat(),
+            **res["withdrawals"].get(w.id, {"gross": 0.0, "ir": 0.0, "net": 0.0}),
+        } for w in sorted(p["wds"], key=lambda w: (w.withdrawal_date, w.id), reverse=True)]
+        started = [c for c in applications if c["started"]]
+        icon = next((a.institution_icon for a in sorted(p["apps"], key=lambda a: a.id, reverse=True)
+                     if a.institution_icon), None)
+        sections.setdefault(inv_type, []).append({
+            "institution": inst,
+            "institution_icon": icon,
+            "applied": sum(c["basis"] for c in started),
+            "gross_value": sum(c["gross_value"] for c in started),
+            "gain": sum(c["gain"] for c in started),
+            "ir": sum(c["ir"] for c in started),
+            "net_value": sum(c["net_value"] for c in started),
+            "available": res["available"],
+            "suggest_gross": res["suggest_gross"],
+            "suggest_ir": res["suggest_ir"],
+            "applications": applications,
+            "withdrawals": withdrawals,
+        })
+
+    months = investment_service.merge_months(all_months)
+    last_selic = db.query(SelicDaily).order_by(SelicDaily.date.desc()).first()
+    return {
+        "today": today.isoformat(),
+        "types": list(INVESTMENT_TYPES),
+        "sections": [{
+            "investment_type": t,
+            "institutions": insts,
+            "applied": sum(i["applied"] for i in insts),
+            "net_value": sum(i["net_value"] for i in insts),
+            "available": sum(i["available"] for i in insts),
+        } for t, insts in sections.items()],
+        "months": months,
+        "available": sum(i["available"] for insts in sections.values() for i in insts),
+        "ir_rates": [{"investment_type": t, "min_days": mn, "max_days": mx, "rate": r} for t, mn, mx, r in rates],
+        "selic_last_date": last_selic.date.isoformat() if last_selic else None,
+        "selic_last_annual": round(((1 + float(last_selic.rate) / 100) ** 252 - 1) * 100, 2) if last_selic else None,
+    }
+
+
+def _validate_investment(data: InvestmentIn) -> date:
+    if data.investment_type not in INVESTMENT_TYPES:
+        raise HTTPException(status_code=422, detail="Tipo de investimento não suportado.")
+    if not data.institution.strip():
+        raise HTTPException(status_code=422, detail="Informe a instituição.")
+    if data.amount <= 0 or data.cdi_pct <= 0:
+        raise HTTPException(status_code=422, detail="Valor e % do CDI devem ser positivos.")
+    return _parse_past_date(data.application_date, "Data da aplicação")
+
+
+@app.post(f"{settings.API_V1_PREFIX}/investments", status_code=201)
+def create_investment(data: InvestmentIn, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    d = _validate_investment(data)
+    inv = Investment(user_id=current_user.id, investment_type=data.investment_type,
+                     institution=data.institution.strip(), institution_icon=data.institution_icon or None,
+                     cdi_pct=data.cdi_pct, amount=data.amount, application_date=d, notes=data.notes or None)
+    db.add(inv)
+    db.commit()
+    return {"id": inv.id}
+
+
+@app.put(f"{settings.API_V1_PREFIX}/investments/{{investment_id}}")
+def update_investment(investment_id: int, data: InvestmentIn, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    inv = db.query(Investment).filter(Investment.id == investment_id, Investment.user_id == current_user.id).first()
+    if not inv:
+        raise HTTPException(status_code=404, detail="Aplicação não encontrada.")
+    d = _validate_investment(data)
+    old_inst = inv.institution
+    inv.investment_type, inv.institution = data.investment_type, data.institution.strip()
+    inv.institution_icon, inv.cdi_pct, inv.amount = data.institution_icon or None, data.cdi_pct, data.amount
+    inv.application_date, inv.notes = d, data.notes or None
+    # Renomear a instituição da única aplicação restante leva os resgates junto
+    if old_inst != inv.institution and not db.query(Investment).filter(
+            Investment.user_id == current_user.id, Investment.institution == old_inst,
+            Investment.id != inv.id).first():
+        db.query(InvestmentWithdrawal).filter(InvestmentWithdrawal.user_id == current_user.id,
+                                              InvestmentWithdrawal.institution == old_inst
+                                              ).update({"institution": inv.institution})
+    db.commit()
+    return {"ok": True}
+
+
+@app.delete(f"{settings.API_V1_PREFIX}/investments/{{investment_id}}")
+def delete_investment(investment_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    inv = db.query(Investment).filter(Investment.id == investment_id, Investment.user_id == current_user.id).first()
+    if not inv:
+        raise HTTPException(status_code=404, detail="Aplicação não encontrada.")
+    db.delete(inv)
+    if not db.query(Investment).filter(Investment.user_id == current_user.id,
+                                       Investment.investment_type == inv.investment_type,
+                                       Investment.institution == inv.institution,
+                                       Investment.id != inv.id).first():
+        db.query(InvestmentWithdrawal).filter(InvestmentWithdrawal.user_id == current_user.id,
+                                              InvestmentWithdrawal.investment_type == inv.investment_type,
+                                              InvestmentWithdrawal.institution == inv.institution).delete()
+    db.commit()
+    return {"ok": True}
+
+
+@app.post(f"{settings.API_V1_PREFIX}/investments/withdrawals", status_code=201)
+def create_investment_withdrawal(data: InvestmentWithdrawalIn, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    if data.amount <= 0:
+        raise HTTPException(status_code=422, detail="Valor do resgate deve ser positivo.")
+    d = _parse_past_date(data.withdrawal_date, "Data do resgate")
+    apps, wds, rates, selic, ipca = _investment_inputs(db, current_user.id)
+    pool_apps = [_app_input(a) for a in apps
+                 if a.investment_type == data.investment_type and a.institution == data.institution]
+    if not pool_apps:
+        raise HTTPException(status_code=404, detail="Nenhuma aplicação nesta instituição.")
+    pool_wds = [_wd_input(w) for w in wds
+                if w.investment_type == data.investment_type and w.institution == data.institution
+                and w.withdrawal_date <= d]
+    res = investment_service.simulate_pool(pool_apps, pool_wds, selic, ipca, rates, d)
+    balance = sum(c["gross_value"] for c in res["applications"] if c["started"])
+    if data.amount > balance + 0.01:
+        raise HTTPException(status_code=422,
+                            detail=f"Saldo bruto em {d.strftime('%d/%m/%Y')} é R$ {balance:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."))
+    w = InvestmentWithdrawal(user_id=current_user.id, investment_type=data.investment_type,
+                             institution=data.institution, amount=data.amount, withdrawal_date=d)
+    db.add(w)
+    db.commit()
+    return {"id": w.id}
+
+
+@app.delete(f"{settings.API_V1_PREFIX}/investments/withdrawals/{{withdrawal_id}}")
+def delete_investment_withdrawal(withdrawal_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    w = db.query(InvestmentWithdrawal).filter(InvestmentWithdrawal.id == withdrawal_id,
+                                              InvestmentWithdrawal.user_id == current_user.id).first()
+    if not w:
+        raise HTTPException(status_code=404, detail="Resgate não encontrado.")
+    db.delete(w)
+    db.commit()
+    return {"ok": True}
+
+
+@app.post(f"{settings.API_V1_PREFIX}/admin/selic/ingest")
+def trigger_selic_ingest(current_user: User = Depends(get_current_user)):
+    """Dispara manualmente a ingestão da Selic diária — admin only"""
+    if not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Acesso restrito a administradores.")
+    import subprocess, sys as _sys
+    script = os.path.join(os.path.dirname(__file__), "selic_ingest.py")
+    try:
+        result = subprocess.run([_sys.executable, script], capture_output=True, text=True, timeout=120)
+    except subprocess.TimeoutExpired:
+        raise HTTPException(status_code=504, detail="Timeout ao executar ingestão da Selic.")
+    if result.returncode != 0:
+        raise HTTPException(status_code=500, detail=(result.stdout + result.stderr).strip() or "Script falhou.")
+    return {"ok": True, "output": result.stdout.strip()}
 
 # ============================================================================
 # AGENT ENDPOINT — Gemini AI financial assistant with function calling

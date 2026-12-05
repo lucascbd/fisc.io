@@ -14,18 +14,23 @@ ${RECURRING_SCHEDULE:-0 0 * * *} root python /app/generate_recurring.py >> /var/
 ${REMINDERS_SCHEDULE:-0 * * * *} root python /app/send_reminders.py >> /var/log/fiscio-reminders.log 2>&1
 ${IPCA_SCHEDULE:-0 0 * * *} root python /app/ipca_ingest.py >> /var/log/fiscio-ipca.log 2>&1
 ${CLOSE_FATURAS_SCHEDULE:-0 0 * * *} root python /app/close_faturas.py >> /var/log/fiscio-faturas.log 2>&1
+${SELIC_SCHEDULE:-30 9 * * *} root python /app/selic_ingest.py >> /var/log/fiscio-selic.log 2>&1
 EOF
 
 chmod 0644 /etc/cron.d/fiscio
 
 # Create log files so tail -f works even before first run
-touch /var/log/fiscio-recurring.log /var/log/fiscio-reminders.log /var/log/fiscio-ipca.log /var/log/fiscio-faturas.log
+touch /var/log/fiscio-recurring.log /var/log/fiscio-reminders.log /var/log/fiscio-ipca.log /var/log/fiscio-faturas.log /var/log/fiscio-selic.log
 
 echo "Cron started with schedules:"
 echo "  recurring : ${RECURRING_SCHEDULE:-0 0 * * *}"
 echo "  reminders : ${REMINDERS_SCHEDULE:-0 * * * *}"
 echo "  ipca      : ${IPCA_SCHEDULE:-0 0 * * *}"
 echo "  faturas   : ${CLOSE_FATURAS_SCHEDULE:-0 0 * * *}"
+echo "  selic     : ${SELIC_SCHEDULE:-30 9 * * *}"
 cat /etc/cron.d/fiscio
+
+# Backfill imediato da Selic (incremental; não bloqueia o start do cron)
+python /app/selic_ingest.py >> /var/log/fiscio-selic.log 2>&1 &
 
 exec cron -f

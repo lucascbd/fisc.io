@@ -1,5 +1,5 @@
 """SQLAlchemy Models - OTIMIZADO COM ÍNDICES"""
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, Numeric, Date, Index, Time
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, Numeric, Date, Index, Time, UniqueConstraint
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from datetime import datetime, time
@@ -262,3 +262,54 @@ class PluggyAccount(Base):
 
     user           = relationship("User", foreign_keys=[user_id])
     payment_method = relationship("PaymentMethod", foreign_keys=[payment_method_id])
+
+
+class IrTaxRate(Base):
+    """Alíquotas de IR regressivo sobre o rendimento, por tempo de aplicação (editável)"""
+    __tablename__ = "ir_tax_rates"
+
+    id              = Column(Integer, primary_key=True)
+    investment_type = Column(String(20), nullable=False, index=True)
+    min_days        = Column(Integer, nullable=False)
+    max_days        = Column(Integer, nullable=True)   # NULL = sem limite superior
+    rate            = Column(Numeric(5, 2), nullable=False)  # % sobre o rendimento
+
+    __table_args__ = (UniqueConstraint("investment_type", "min_days", name="uq_ir_tax_rates_type_min"),)
+
+
+class SelicDaily(Base):
+    """Taxa Selic diária efetiva — BCB SGS série 11 (% ao dia)"""
+    __tablename__ = "selic_daily"
+
+    date        = Column(Date, primary_key=True)
+    rate        = Column(Numeric(12, 8), nullable=False)
+    ingested_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class Investment(Base):
+    """Aplicações (por enquanto apenas CDB pós-fixado em % do CDI)"""
+    __tablename__ = "investments"
+
+    id               = Column(Integer, primary_key=True, index=True)
+    user_id          = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    investment_type  = Column(String(20), nullable=False, default="CDB")
+    institution      = Column(String(100), nullable=False)
+    institution_icon = Column(String(255))
+    cdi_pct          = Column(Numeric(7, 2), nullable=False)
+    amount           = Column(Numeric(14, 2), nullable=False)
+    application_date = Column(Date, nullable=False)
+    notes            = Column(String)
+    created_at       = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class InvestmentWithdrawal(Base):
+    """Resgates (valor bruto) — consumidos das aplicações da instituição em ordem FIFO"""
+    __tablename__ = "investment_withdrawals"
+
+    id              = Column(Integer, primary_key=True, index=True)
+    user_id         = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    investment_type = Column(String(20), nullable=False, default="CDB")
+    institution     = Column(String(100), nullable=False)
+    amount          = Column(Numeric(14, 2), nullable=False)
+    withdrawal_date = Column(Date, nullable=False)
+    created_at      = Column(DateTime(timezone=True), server_default=func.now())

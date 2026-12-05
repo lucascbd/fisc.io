@@ -384,7 +384,7 @@
             document.querySelectorAll('.tab-content').forEach(t => t.classList.add('hidden'));
 
             // Resetar todos os botões para estilo não selecionado
-            const allTabs = ['tabHome', 'tabExpenses', 'tabOpenfinance', 'tabCharts', 'tabInflation', 'tabIncome', 'tabAgent'];
+            const allTabs = ['tabHome', 'tabExpenses', 'tabOpenfinance', 'tabCharts', 'tabInflation', 'tabIncome', 'tabInvestments', 'tabAgent'];
             allTabs.forEach(id => {
                 const btn = document.getElementById(id);
                 if (btn) {
@@ -421,6 +421,7 @@
             else if (tab === 'charts') loadCharts();
             else if (tab === 'inflation') loadInflation();
             else if (tab === 'income') loadIncome();
+            else if (tab === 'investments') loadInvestments();
             // agent tab needs no initial load
             else if (tab === 'openfinance') loadOpenFinance();
         }
