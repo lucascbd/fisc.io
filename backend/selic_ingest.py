@@ -3,7 +3,7 @@
 """
 Ingestão incremental da Selic diária (BCB SGS série 11, % ao dia) → tabela selic_daily.
 
-- Primeira carga: a partir de 01/01/2026 (ou da aplicação mais antiga, se anterior)
+- Primeira carga: a partir de 01/01/2024 (ou da aplicação mais antiga, se anterior)
 - Execuções seguintes: apenas dias posteriores ao último já gravado
 """
 
@@ -16,7 +16,7 @@ from urllib.error import HTTPError
 import psycopg2
 
 SERIES_URL = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.11/dados?formato=json&dataInicial={ini}&dataFinal={fim}"
-DEFAULT_START = date(2026, 1, 1)
+DEFAULT_START = date(2024, 1, 1)
 MAX_SPAN_DAYS = 3650  # a API limita consultas de séries diárias a 10 anos
 
 DATABASE_URL = os.getenv(
