@@ -57,11 +57,12 @@ def _taxes(a, gain: float, rates, on: date):
 
 
 class _App:
-    __slots__ = ("id", "type", "cdi", "amount", "start", "value", "basis")
+    __slots__ = ("id", "type", "cdi", "amount", "start", "value", "basis", "last_redeemed")
 
     def __init__(self, id, type, cdi, amount, start):
         self.id, self.type, self.cdi, self.amount, self.start = id, type, cdi, amount, start
         self.value = self.basis = 0.0
+        self.last_redeemed = None
 
 
 def _net(a: _App, rates, on: date) -> float:
@@ -70,6 +71,7 @@ def _net(a: _App, rates, on: date) -> float:
 
 
 IOF_DAYS = 30
+CLOSED_BELOW = 1.0  # saldo bruto abaixo disso = aplicação esgotada (o banco resgata em unidades inteiras)
 
 
 def redemption_order(active, rates, on: date):
@@ -93,6 +95,7 @@ def _redeem(ordered, gross: float, rates, on: date):
         iof_total += iof
         a.value -= take
         a.basis -= basis_taken
+        a.last_redeemed = on
         gross -= take
         taken += take
     return taken, ir_total, iof_total
@@ -219,7 +222,9 @@ def _pool_result(objs, active, months, wd_details, rates, today, available=0.0):
     apps_out = []
     for a in objs:
         if a.id in started:
-            days = (today - a.start).days
+            # Esgotada (sobra < R$ 1): os dias param na data do último resgate.
+            closed = a.last_redeemed if a.last_redeemed and (a.value < CLOSED_BELOW or a.basis <= a.amount * 1e-4) else None
+            days = ((closed or today) - a.start).days
             rate = ir_rate(rates, a.type, days)
             ir, iof = _taxes(a, a.value - a.basis, rates, today)
             apps_out.append({
@@ -227,12 +232,13 @@ def _pool_result(objs, active, months, wd_details, rates, today, available=0.0):
                 "gross_value": a.value, "basis": a.basis, "gain": a.value - a.basis,
                 "ir": ir, "iof": iof, "net_value": a.value - ir - iof,
                 "redeemed_pct": 100 * (1 - a.basis / a.amount) if a.amount else 0.0,
+                "closed_date": closed.isoformat() if closed else None,
             })
         else:
             apps_out.append({
                 "id": a.id, "started": False, "days": 0, "ir_rate": ir_rate(rates, a.type, 0),
                 "gross_value": a.amount, "basis": a.amount, "gain": 0.0,
-                "ir": 0.0, "iof": 0.0, "net_value": a.amount, "redeemed_pct": 0.0,
+                "ir": 0.0, "iof": 0.0, "net_value": a.amount, "redeemed_pct": 0.0, "closed_date": None,
             })
     return {
         "applications": apps_out,

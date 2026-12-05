@@ -110,7 +110,7 @@
                     <div style="min-width:0;">
                         <p class="text-sm font-medium">${_invDate(a.application_date)} · ${_invMoney(a.amount)}</p>
                         <p class="text-xs" style="color:${t.sub};">${fmtPct(a.cdi_pct, a.cdi_pct % 1 ? 2 : 0)}% do CDI · ${a.days} dia${a.days === 1 ? '' : 's'} · IR ${fmtPct(a.ir_rate, 1)}%</p>
-                        ${a.redeemed_pct > 0.01 ? `<p class="text-xs" style="color:${t.sub};">${a.redeemed_pct >= 99.99 ? 'Totalmente resgatada' : `${fmtPct(a.redeemed_pct, 1)}% resgatado`}</p>` : ''}
+                        ${a.redeemed_pct > 0.01 || a.closed_date ? `<p class="text-xs" style="color:${t.sub};">${a.closed_date ? `Totalmente resgatada em ${_invDate(a.closed_date)}` : `${fmtPct(a.redeemed_pct, 1)}% resgatado`}</p>` : ''}
                         ${a.notes ? `<p class="text-xs" style="color:${t.sub};">${_invEsc(a.notes)}</p>` : ''}
                     </div>
                     <div style="text-align:right;flex-shrink:0;">
@@ -123,7 +123,7 @@
                         </div>
                     </div>
                 </div>`;
-            const isDone = a => a.redeemed_pct >= 99.99 || a.gross_value < 1;
+            const isDone = a => !!a.closed_date;
             const done = inst.applications.filter(isDone);
             const doneOpen = window._inv.redeemedOpen.has(`${si}:${inst.institution}`);
             const apps = inst.applications.filter(a => !isDone(a)).map(row).join('') + (done.length ? `
