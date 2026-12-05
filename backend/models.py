@@ -303,11 +303,12 @@ class Investment(Base):
 
 
 class InvestmentWithdrawal(Base):
-    """Resgates (valor bruto) — consumidos das aplicações da instituição em ordem FIFO"""
+    """Resgates (valor bruto) — de uma aplicação específica ou, sem ela, na ordem de menor IR"""
     __tablename__ = "investment_withdrawals"
 
     id              = Column(Integer, primary_key=True, index=True)
     user_id         = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    investment_id   = Column(Integer, ForeignKey("investments.id", ondelete="CASCADE"), nullable=True, index=True)
     investment_type = Column(String(20), nullable=False, default="CDB")
     institution     = Column(String(100), nullable=False)
     amount          = Column(Numeric(14, 2), nullable=False)

@@ -130,13 +130,14 @@
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid ${t.border};">
                         <div>
                             <p class="text-sm">${_invDate(w.withdrawal_date)} · bruto ${_invMoney(w.amount)}</p>
+                            <p class="text-xs" style="color:${t.sub};">${w.application_date ? `da aplicação de ${_invDate(w.application_date)}` : 'automático (menor IR)'}</p>
                             <p class="text-xs" style="color:${t.sub};">IR ${_invMoney(w.ir)} · líquido ${_invMoney(w.net)}</p>
                         </div>
                         <button onclick="deleteInvestmentWithdrawal(${w.id})" class="text-sm">🗑️</button>
                     </div>`).join('')}` : '';
 
             const suggestion = inst.available > 0.005
-                ? `Para sacar <b>${_invMoney(inst.available)}</b> líquido sem perder para a inflação, resgate <b>${_invMoney(inst.suggest_gross)}</b> bruto (IR ${_invMoney(inst.suggest_ir)}, aplicações mais antigas primeiro).`
+                ? `Para sacar <b>${_invMoney(inst.available)}</b> líquido sem perder para a inflação, resgate <b>${_invMoney(inst.suggest_gross)}</b> bruto (IR ${_invMoney(inst.suggest_ir)}, saindo primeiro das aplicações com menor alíquota).`
                 : `Os rendimentos líquidos ainda não superam a inflação acumulada — nada a sacar sem perder poder de compra.`;
 
             return `
@@ -385,9 +386,16 @@
                         </div>
                     </div>
                     <div>
+                        ${label('Aplicação')}
+                        <select id="invw_app" style="${inputStyle}">
+                            <option value="">Automático (menor IR, como o banco)</option>
+                            ${inst.applications.map(a => `<option value="${a.id}">${_invDate(a.application_date)} · ${_invMoney(a.amount)} · ${fmtPct(a.cdi_pct, a.cdi_pct % 1 ? 2 : 0)}% CDI</option>`).join('')}
+                        </select>
+                    </div>
+                    <div>
                         ${label('Valor bruto resgatado (R$)')}
                         <input type="number" id="invw_amount" value="${suggested}" step="0.01" min="0.01" required style="${inputStyle}">
-                        <p style="font-size:11px;color:${t.sub};margin-top:5px;">O resgate consome as aplicações mais antigas primeiro (FIFO). ${suggested ? `Sugestão: ${_invMoney(inst.suggest_gross)} bruto ≈ ${_invMoney(inst.available)} líquido, só o que excede a inflação.` : ''}</p>
+                        <p style="font-size:11px;color:${t.sub};margin-top:5px;">No automático, o resgate sai primeiro das aplicações com menor alíquota de IR e, no empate, das mais recentes (com menos de 30 dias por último, por causa do IOF). ${suggested ? `Sugestão: ${_invMoney(inst.suggest_gross)} bruto ≈ ${_invMoney(inst.available)} líquido, só o que excede a inflação.` : ''}</p>
                     </div>
                     <div>
                         ${label('Data do resgate')}
@@ -405,6 +413,7 @@
                 ...window._inv.withdrawTarget,
                 amount: parseFloat(document.getElementById('invw_amount').value),
                 withdrawal_date: document.getElementById('invw_date').value,
+                investment_id: parseInt(document.getElementById('invw_app').value) || null,
             };
             try {
                 await api(`${API}/investments/withdrawals`, { method: 'POST', body: JSON.stringify(body) });

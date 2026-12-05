@@ -1,11 +1,13 @@
-"""Rentabilidade de investimentos (CDB % do CDI), IR regressivo, resgates FIFO e proteção contra a inflação.
+"""Rentabilidade de investimentos (CDB % do CDI), IR regressivo, ordem de resgate e proteção contra a inflação.
 
 Modelo (por "carteira" = tipo de investimento + instituição):
 - Cada aplicação rende, a cada dia útil d, `valor × selic_d% × cdi_pct%` (Selic como proxy do CDI).
   O dia da aplicação rende; o dia do resgate e "hoje" não (valor de abertura do dia).
-- Resgates (valor bruto) consomem as aplicações mais antigas primeiro (FIFO), de forma proporcional
-  dentro de cada aplicação; o IR incide só sobre a parcela de rendimento resgatada, com a alíquota
-  correspondente aos dias corridos daquela aplicação.
+- Resgates (valor bruto) saem de uma aplicação específica, quando informada, ou seguem a ordem do
+  banco: menor alíquota de IR primeiro; no empate, a aplicação mais recente (menos rendimento
+  embutido); aplicações com menos de 30 dias (IOF) por último. Dentro de cada aplicação o resgate é
+  proporcional e o IR incide só sobre a parcela de rendimento, com a alíquota pelos dias corridos
+  daquela aplicação.
 - Valor líquido = valor bruto − IR que seria pago resgatando tudo naquela data.
 - Base protegida: soma dos aportes corrigida mês a mês pelo IPCA. O que exceder essa base
   (valor líquido − base) é o que pode ser sacado sem perder poder de compra. Saques acima do
@@ -49,9 +51,19 @@ def _net(a: _App, rates, on: date) -> float:
     return a.value - gain * ir_rate(rates, a.type, (on - a.start).days) / 100
 
 
-def _redeem_fifo(active, gross: float, rates, on: date):
+IOF_DAYS = 30
+
+
+def redemption_order(active, rates, on: date):
+    def key(a):
+        days = (on - a.start).days
+        return (days < IOF_DAYS, ir_rate(rates, a.type, days), -a.start.toordinal(), -a.id)
+    return sorted(active, key=key)
+
+
+def _redeem(ordered, gross: float, rates, on: date):
     taken = ir_total = 0.0
-    for a in active:
+    for a in ordered:
         if gross <= _EPS:
             break
         if a.value <= _EPS:
@@ -67,9 +79,9 @@ def _redeem_fifo(active, gross: float, rates, on: date):
 
 
 def gross_for_net(active, net_target: float, rates, on: date) -> float:
-    """Valor bruto a resgatar (FIFO) para receber `net_target` líquido."""
+    """Valor bruto a resgatar (na ordem do banco) para receber `net_target` líquido."""
     remaining, gross = net_target, 0.0
-    for a in active:
+    for a in redemption_order(active, rates, on):
         if remaining <= _EPS:
             break
         if a.value <= _EPS:
@@ -92,7 +104,7 @@ def _ipca_for(ipca: dict, key: int):
 def simulate_pool(apps, withdrawals, selic: dict, ipca: dict, rates, today: date):
     """
     apps:        [{id, investment_type, cdi_pct, amount, application_date}]
-    withdrawals: [{id, amount, withdrawal_date}]
+    withdrawals: [{id, amount, withdrawal_date, investment_id|None}]
     selic:       {date: % ao dia}
     ipca:        {YYYYMM: % no mês}
     rates:       [(tipo, min_days, max_days, %)]
@@ -164,7 +176,9 @@ def simulate_pool(apps, withdrawals, selic: dict, ipca: dict, rates, today: date
         while wi < len(wds) and wds[wi]["withdrawal_date"] <= d:
             w = wds[wi]
             nv_before = sum(_net(a, rates, d) for a in active)
-            gross, ir = _redeem_fifo(active, w["amount"], rates, d)
+            ordered = ([a for a in active if a.id == w["investment_id"]] if w.get("investment_id")
+                       else redemption_order(active, rates, d))
+            gross, ir = _redeem(ordered, w["amount"], rates, d)
             net = gross - ir
             base -= max(0.0, net - max(0.0, nv_before - base))
             acc["withdrawals_gross"] += gross
