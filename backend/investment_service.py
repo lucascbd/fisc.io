@@ -242,6 +242,18 @@ def _pool_result(objs, active, months, wd_details, rates, today, available=0.0):
     }
 
 
+def month_selic(selic: dict, month: str):
+    """Selic acumulada no mês 'YYYY-MM' (% composto dos fatores diários), ou None sem dados."""
+    y, m = map(int, month.split("-"))
+    rates = [r for d, r in selic.items() if d.year == y and d.month == m]
+    if not rates:
+        return None
+    f = 1.0
+    for r in rates:
+        f *= 1 + r / 100
+    return (f - 1) * 100
+
+
 MONTH_SUM_FIELDS = (
     "contributions", "withdrawals_gross", "withdrawals_ir", "withdrawals_iof", "withdrawals_net", "gross_yield", "ir",
     "net_yield", "inflation", "above_inflation", "gross_value", "net_value", "protected", "available",

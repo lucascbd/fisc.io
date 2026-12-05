@@ -3138,6 +3138,8 @@ def investments_summary(db: Session = Depends(get_db), current_user: User = Depe
         })
 
     months = investment_service.merge_months(all_months)
+    for m in months:
+        m["selic"] = investment_service.month_selic(selic, m["month"])
     last_selic = db.query(SelicDaily).order_by(SelicDaily.date.desc()).first()
     return {
         "today": today.isoformat(),

@@ -1,5 +1,5 @@
         // ── Investimentos ─────────────────────────────────────────────────────
-        window._inv = window._inv || { data: null, expanded: new Set(), redeemedOpen: new Set() };
+        window._inv = window._inv || { data: null, expanded: new Set(), redeemedOpen: new Set(), withdrawalsOpen: new Set() };
 
         const _INV_MONTHS = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
         const _invEsc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -22,7 +22,7 @@
             };
         };
         const _invIcon = (path, size = 28) => path
-            ? `<img src="${_invEsc(path)}" style="width:${size}px;height:${size}px;object-fit:contain;border-radius:6px;flex-shrink:0;">`
+            ? `<img src="${_invEsc(path)}" style="width:${size}px;height:${size}px;object-fit:contain;flex-shrink:0;">`
             : `<span style="width:${size}px;height:${size}px;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;background:#e8f0fe;font-size:${Math.round(size*0.55)}px;flex-shrink:0;">🏦</span>`;
 
         async function loadInvestments() {
@@ -133,9 +133,13 @@
                 </div>
                 ${doneOpen ? done.map(row).join('') : ''}` : '');
 
+            const wdsOpen = window._inv.withdrawalsOpen.has(`${si}:${inst.institution}`);
             const wds = inst.withdrawals.length ? `
-                <p class="text-xs font-medium" style="color:${t.sub};margin:12px 0 2px;">Resgates</p>
-                ${inst.withdrawals.map(w => `
+                <div onclick="_invToggleWithdrawals(${si}, ${ii})" style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-top:1px solid ${t.border};cursor:pointer;">
+                    <span class="text-xs font-medium" style="color:${t.sub};">Resgates (${inst.withdrawals.length})</span>
+                    <span style="color:${t.sub};font-size:12px;transition:transform .2s;transform:rotate(${wdsOpen ? 90 : 0}deg);">❯</span>
+                </div>
+                ${!wdsOpen ? '' : inst.withdrawals.map(w => `
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid ${t.border};">
                         <div>
                             <p class="text-sm">${_invDate(w.withdrawal_date)} · ${_invMoney(w.amount)}</p>
@@ -169,6 +173,12 @@
             _invRender();
         };
 
+        window._invToggleWithdrawals = function(si, ii) {
+            const key = `${si}:${window._inv.data.sections[si].institutions[ii].institution}`;
+            window._inv.withdrawalsOpen.has(key) ? window._inv.withdrawalsOpen.delete(key) : window._inv.withdrawalsOpen.add(key);
+            _invRender();
+        };
+
         window._invToggleRedeemed = function(si, ii) {
             const key = `${si}:${window._inv.data.sections[si].institutions[ii].institution}`;
             window._inv.redeemedOpen.has(key) ? window._inv.redeemedOpen.delete(key) : window._inv.redeemedOpen.add(key);
@@ -187,6 +197,9 @@
                         <br><span style="font-size:10px;color:${t.sub};">bruto ${formatBRL(m.gross_yield)}</span>
                     </td>
                     <td style="padding:8px 4px;text-align:right;white-space:nowrap;">
+                        ${m.selic != null ? `${fmtPct(m.selic)}%` : '—'}
+                    </td>
+                    <td style="padding:8px 4px;text-align:right;white-space:nowrap;">
                         ${fmtPct(m.ipca)}%
                         <br><span style="font-size:10px;color:${t.sub};">${_invMoney(m.inflation)}</span>
                     </td>
@@ -203,6 +216,7 @@
                         <thead><tr style="color:${t.sub};font-size:11px;">
                             <th style="text-align:left;padding:4px;font-weight:500;">Mês</th>
                             <th style="text-align:right;padding:4px;font-weight:500;">Rend. líquido</th>
+                            <th style="text-align:right;padding:4px;font-weight:500;">Selic</th>
                             <th style="text-align:right;padding:4px;font-weight:500;">IPCA</th>
                             <th style="text-align:right;padding:4px;font-weight:500;">Acima do IPCA</th>
                         </tr></thead>
@@ -220,7 +234,7 @@
                     IR ${_invEsc(type)} (sobre o rendimento): ${rates.map(r => r.max_days == null
                         ? `acima de ${r.min_days - 1} dias ${fmtPct(r.rate, 1)}%`
                         : `${r.min_days === 0 ? 'até ' : `${r.min_days}–`}${r.max_days} dias ${fmtPct(r.rate, 1)}%`).join(' · ')}.
-                    Valores líquidos consideram o IR de um resgate total hoje. Selic diária usada como proxy do CDI.
+                    Valores líquidos consideram o IR (e o IOF, nos primeiros 29 dias) de um resgate total hoje. Selic diária usada como proxy do CDI.
                 </p>`).join('');
         }
 
