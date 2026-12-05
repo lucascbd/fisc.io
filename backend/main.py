@@ -3159,6 +3159,7 @@ def investments_summary(db: Session = Depends(get_db), current_user: User = Depe
         "ir_rates": [{"investment_type": t, "min_days": mn, "max_days": mx, "rate": r} for t, mn, mx, r in rates],
         "selic_last_date": last_selic.date.isoformat() if last_selic else None,
         "selic_last_annual": round(((1 + float(last_selic.rate) / 100) ** 252 - 1) * 100, 2) if last_selic else None,
+        "ipca_last_month": f"{max(ipca) // 100}-{max(ipca) % 100:02d}" if ipca else None,
     }
 
 
@@ -3223,12 +3224,12 @@ def delete_investment(investment_id: int, db: Session = Depends(get_db), current
     return {"ok": True}
 
 
-@app.post(f"{settings.API_V1_PREFIX}/investments/withdrawals", status_code=201)
-def create_investment_withdrawal(data: InvestmentWithdrawalIn, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def _check_withdrawal(db: Session, user_id: int, data: InvestmentWithdrawalIn, exclude_id: Optional[int] = None) -> date:
+    """Valida o resgate e preenche tipo/instituição a partir da aplicação vinculada."""
     if data.amount <= 0:
         raise HTTPException(status_code=422, detail="Valor do resgate deve ser positivo.")
     d = _parse_past_date(data.withdrawal_date, "Data do resgate")
-    apps, wds, rates, selic, ipca = _investment_inputs(db, current_user.id)
+    apps, wds, rates, selic, ipca = _investment_inputs(db, user_id)
     if data.investment_id:
         target = next((a for a in apps if a.id == data.investment_id), None)
         if not target:
@@ -3242,19 +3243,38 @@ def create_investment_withdrawal(data: InvestmentWithdrawalIn, db: Session = Dep
         raise HTTPException(status_code=404, detail="Nenhuma aplicação nesta instituição.")
     pool_wds = [_wd_input(w) for w in wds
                 if w.investment_type == data.investment_type and w.institution == data.institution
-                and w.withdrawal_date <= d]
+                and w.withdrawal_date <= d and w.id != exclude_id]
     res = investment_service.simulate_pool(pool_apps, pool_wds, selic, ipca, rates, d)
     balance = sum(c["gross_value"] for c in res["applications"]
                   if c["started"] and (not data.investment_id or c["id"] == data.investment_id))
     if data.amount > balance + 0.01:
         raise HTTPException(status_code=422,
                             detail=f"Saldo bruto em {d.strftime('%d/%m/%Y')} é R$ {balance:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."))
+    return d
+
+
+@app.post(f"{settings.API_V1_PREFIX}/investments/withdrawals", status_code=201)
+def create_investment_withdrawal(data: InvestmentWithdrawalIn, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    d = _check_withdrawal(db, current_user.id, data)
     w = InvestmentWithdrawal(user_id=current_user.id, investment_type=data.investment_type,
                              institution=data.institution, amount=data.amount, withdrawal_date=d,
                              investment_id=data.investment_id or None)
     db.add(w)
     db.commit()
     return {"id": w.id}
+
+
+@app.put(f"{settings.API_V1_PREFIX}/investments/withdrawals/{{withdrawal_id}}")
+def update_investment_withdrawal(withdrawal_id: int, data: InvestmentWithdrawalIn, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    w = db.query(InvestmentWithdrawal).filter(InvestmentWithdrawal.id == withdrawal_id,
+                                              InvestmentWithdrawal.user_id == current_user.id).first()
+    if not w:
+        raise HTTPException(status_code=404, detail="Resgate não encontrado.")
+    d = _check_withdrawal(db, current_user.id, data, exclude_id=w.id)
+    w.investment_type, w.institution = data.investment_type, data.institution
+    w.amount, w.withdrawal_date, w.investment_id = data.amount, d, data.investment_id or None
+    db.commit()
+    return {"ok": True}
 
 
 @app.delete(f"{settings.API_V1_PREFIX}/investments/withdrawals/{{withdrawal_id}}")

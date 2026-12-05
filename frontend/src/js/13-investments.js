@@ -1,5 +1,5 @@
         // ── Investimentos ─────────────────────────────────────────────────────
-        window._inv = window._inv || { data: null, expanded: new Set() };
+        window._inv = window._inv || { data: null, expanded: new Set(), redeemedOpen: new Set() };
 
         const _INV_MONTHS = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
         const _invEsc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -105,7 +105,7 @@
         }
 
         function _invInstitutionDetail(inst, si, ii, t) {
-            const apps = inst.applications.map(a => `
+            const row = a => `
                 <div style="display:flex;justify-content:space-between;gap:8px;padding:10px 0;border-top:1px solid ${t.border};">
                     <div style="min-width:0;">
                         <p class="text-sm font-medium">${_invDate(a.application_date)} · ${_invMoney(a.amount)}</p>
@@ -122,7 +122,16 @@
                             <button onclick="deleteInvestment(${a.id})" class="text-sm">🗑️</button>
                         </div>
                     </div>
-                </div>`).join('');
+                </div>`;
+            const isDone = a => a.redeemed_pct >= 99.99;
+            const done = inst.applications.filter(isDone);
+            const doneOpen = window._inv.redeemedOpen.has(`${si}:${inst.institution}`);
+            const apps = inst.applications.filter(a => !isDone(a)).map(row).join('') + (done.length ? `
+                <div onclick="_invToggleRedeemed(${si}, ${ii})" style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-top:1px solid ${t.border};cursor:pointer;">
+                    <span class="text-xs font-medium" style="color:${t.sub};">Totalmente resgatadas (${done.length})</span>
+                    <span style="color:${t.sub};font-size:12px;transition:transform .2s;transform:rotate(${doneOpen ? 90 : 0}deg);">❯</span>
+                </div>
+                ${doneOpen ? done.map(row).join('') : ''}` : '');
 
             const wds = inst.withdrawals.length ? `
                 <p class="text-xs font-medium" style="color:${t.sub};margin:12px 0 2px;">Resgates</p>
@@ -133,7 +142,10 @@
                             <p class="text-xs" style="color:${t.sub};">${w.application_date ? `da aplicação de ${_invDate(w.application_date)}` : 'automático (menor IR)'}</p>
                             <p class="text-xs" style="color:${t.sub};">IR ${_invMoney(w.ir)} · líquido ${_invMoney(w.net)}</p>
                         </div>
-                        <button onclick="deleteInvestmentWithdrawal(${w.id})" class="text-sm">🗑️</button>
+                        <div style="display:flex;gap:10px;flex-shrink:0;">
+                            <button onclick="showInvestmentWithdrawalModal(${si}, ${ii}, ${w.id})" class="text-sm">✏️</button>
+                            <button onclick="deleteInvestmentWithdrawal(${w.id})" class="text-sm">🗑️</button>
+                        </div>
                     </div>`).join('')}` : '';
 
             const suggestion = inst.available > 0.005
@@ -158,34 +170,35 @@
             _invRender();
         };
 
+        window._invToggleRedeemed = function(si, ii) {
+            const key = `${si}:${window._inv.data.sections[si].institutions[ii].institution}`;
+            window._inv.redeemedOpen.has(key) ? window._inv.redeemedOpen.delete(key) : window._inv.redeemedOpen.add(key);
+            _invRender();
+        };
+
         function _invMonthlyTable(d, t) {
             if (!d.months.length) return '';
-            const anyEstimated = d.months.some(m => m.ipca_estimated);
-            const rows = [...d.months].reverse().map(m => {
-                const ipcaLabel = `${fmtPct(m.ipca_applied)}%${m.ipca_estimated ? '*' : ''}`;
-                return `
+            const rows = [...d.months].reverse().map(m => `
                 <tr style="border-top:1px solid ${t.border};">
                     <td style="padding:8px 4px;white-space:nowrap;">
                         <span class="font-medium">${_invMonth(m.month)}</span>
-                        ${m.partial ? `<br><span style="font-size:10px;color:${t.sub};">parcial</span>` : ''}
                     </td>
                     <td style="padding:8px 4px;text-align:right;white-space:nowrap;">
                         ${_invMoney(m.net_yield)}
                         <br><span style="font-size:10px;color:${t.sub};">bruto ${formatBRL(m.gross_yield)}</span>
                     </td>
                     <td style="padding:8px 4px;text-align:right;white-space:nowrap;">
-                        ${ipcaLabel}
+                        ${fmtPct(m.ipca)}%
                         <br><span style="font-size:10px;color:${t.sub};">${_invMoney(m.inflation)}</span>
                     </td>
                     <td style="padding:8px 4px;text-align:right;white-space:nowrap;font-weight:600;color:${m.above_inflation >= 0 ? t.green : t.red};">
                         ${_invMoney(m.above_inflation)}
                     </td>
-                </tr>`;
-            }).join('');
+                </tr>`).join('');
             return `
                 <div class="bg-white rounded-lg shadow p-4 mb-4">
                     <h3 class="font-bold mb-1" style="font-size:1rem;">Rendimento mensal × IPCA</h3>
-                    <p class="text-xs mb-2" style="color:${t.sub};">Rendimento líquido de IR menos a correção do capital pelo IPCA do mês. O excedente que não for sacado acumula no "Pode sacar".</p>
+                    <p class="text-xs mb-2" style="color:${t.sub};">Rendimento líquido de IR menos a correção do capital pelo IPCA do mês. O excedente que não for sacado acumula no "Pode sacar". Só entram meses com IPCA divulgado${d.ipca_last_month ? ` (último: ${_invMonth(d.ipca_last_month)})` : ''}; o rendimento dos meses seguintes passa a contar quando o índice sair.</p>
                     <div style="overflow-x:auto;">
                     <table style="width:100%;font-size:12px;border-collapse:collapse;">
                         <thead><tr style="color:${t.sub};font-size:11px;">
@@ -197,7 +210,6 @@
                         <tbody>${rows}</tbody>
                     </table>
                     </div>
-                    ${anyEstimated ? `<p style="font-size:10px;color:${t.sub};margin-top:6px;">* IPCA ainda não divulgado — estimado pelo último índice disponível. Mês corrente proporcional aos dias decorridos.</p>` : ''}
                 </div>`;
         }
 
@@ -367,16 +379,18 @@
             } catch (e) { alert(e.message); }
         };
 
-        window.showInvestmentWithdrawalModal = function(si, ii) {
+        window.showInvestmentWithdrawalModal = function(si, ii, wid = null) {
             const t = _invTheme();
             const sec = window._inv.data.sections[si];
             const inst = sec.institutions[ii];
+            const w = wid ? inst.withdrawals.find(x => x.id === wid) : null;
             window._inv.withdrawTarget = { investment_type: sec.investment_type, institution: inst.institution };
+            window._inv.withdrawEditId = w ? w.id : null;
             const inputStyle = `width:100%;padding:10px 14px;border:1px solid ${t.border};border-radius:10px;font-size:0.95rem;background:${t.inputBg};color:${t.txt};box-sizing:border-box;`;
             const label = txt => `<label style="font-size:0.82rem;color:${t.sub};display:block;margin-bottom:5px;">${txt}</label>`;
             const suggested = inst.suggest_gross > 0 ? inst.suggest_gross.toFixed(2) : '';
 
-            _invOpenModal('🏧', 'Registrar resgate', `
+            _invOpenModal('🏧', w ? 'Editar resgate' : 'Registrar resgate', `
                 <form onsubmit="saveInvestmentWithdrawal(event)" style="display:flex;flex-direction:column;gap:16px;">
                     <div style="display:flex;align-items:center;gap:10px;">
                         ${_invIcon(inst.institution_icon, 30)}
@@ -389,20 +403,20 @@
                         ${label('Aplicação')}
                         <select id="invw_app" style="${inputStyle}">
                             <option value="">Automático (menor IR, como o banco)</option>
-                            ${inst.applications.map(a => `<option value="${a.id}">${_invDate(a.application_date)} · ${_invMoney(a.amount)} · ${fmtPct(a.cdi_pct, a.cdi_pct % 1 ? 2 : 0)}% CDI</option>`).join('')}
+                            ${inst.applications.map(a => `<option value="${a.id}" ${w?.investment_id === a.id ? 'selected' : ''}>${_invDate(a.application_date)} · ${_invMoney(a.amount)} · ${fmtPct(a.cdi_pct, a.cdi_pct % 1 ? 2 : 0)}% CDI</option>`).join('')}
                         </select>
                     </div>
                     <div>
                         ${label('Valor bruto resgatado (R$)')}
-                        <input type="number" id="invw_amount" value="${suggested}" step="0.01" min="0.01" required style="${inputStyle}">
-                        <p style="font-size:11px;color:${t.sub};margin-top:5px;">No automático, o resgate sai primeiro das aplicações com menor alíquota de IR e, no empate, das mais recentes (com menos de 30 dias por último, por causa do IOF). ${suggested ? `Sugestão: ${_invMoney(inst.suggest_gross)} bruto ≈ ${_invMoney(inst.available)} líquido, só o que excede a inflação.` : ''}</p>
+                        <input type="number" id="invw_amount" value="${w ? w.amount : suggested}" step="0.01" min="0.01" required style="${inputStyle}">
+                        <p style="font-size:11px;color:${t.sub};margin-top:5px;">No automático, o resgate sai primeiro das aplicações com menor alíquota de IR e, no empate, das mais recentes (com menos de 30 dias por último, por causa do IOF). ${suggested && !w ? `Sugestão: ${_invMoney(inst.suggest_gross)} bruto ≈ ${_invMoney(inst.available)} líquido, só o que excede a inflação.` : ''}</p>
                     </div>
                     <div>
                         ${label('Data do resgate')}
-                        <input type="date" id="invw_date" value="${_invToday()}" max="${_invToday()}" required style="${inputStyle}">
+                        <input type="date" id="invw_date" value="${w?.withdrawal_date || _invToday()}" max="${_invToday()}" required style="${inputStyle}">
                     </div>
                     <div id="invw_error" class="hidden" style="color:#d93025;font-size:0.85rem;"></div>
-                    <button type="submit" style="width:100%;padding:13px;border:none;border-radius:10px;background:#1a73e8;color:#fff;font-size:0.95rem;font-weight:600;cursor:pointer;">Registrar resgate</button>
+                    <button type="submit" style="width:100%;padding:13px;border:none;border-radius:10px;background:#1a73e8;color:#fff;font-size:0.95rem;font-weight:600;cursor:pointer;">${w ? 'Salvar alterações' : 'Registrar resgate'}</button>
                 </form>`);
         };
 
@@ -416,7 +430,8 @@
                 investment_id: parseInt(document.getElementById('invw_app').value) || null,
             };
             try {
-                await api(`${API}/investments/withdrawals`, { method: 'POST', body: JSON.stringify(body) });
+                const id = window._inv.withdrawEditId;
+                await api(`${API}/investments/withdrawals${id ? `/${id}` : ''}`, { method: id ? 'PUT' : 'POST', body: JSON.stringify(body) });
                 closeModal();
                 loadInvestments();
             } catch (e) {

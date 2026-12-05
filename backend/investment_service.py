@@ -12,8 +12,9 @@ Modelo (por "carteira" = tipo de investimento + instituição):
 - Base protegida: soma dos aportes corrigida mês a mês pelo IPCA. O que exceder essa base
   (valor líquido − base) é o que pode ser sacado sem perder poder de compra. Saques acima do
   excedente reduzem a base.
+- Só contam meses fechados com IPCA divulgado. O rendimento de meses sem IPCA (inclusive o mês
+  corrente) fica integralmente na base até o índice sair.
 """
-import calendar
 from datetime import date, timedelta
 
 IR_SEED_SQL = """
@@ -28,6 +29,7 @@ WHERE NOT EXISTS (SELECT 1 FROM ir_tax_rates WHERE investment_type = 'CDB')
 """
 
 _EPS = 1e-9
+RESIDUAL_PCT = 0.5  # sobra < 0,5% do aplicado após resgate vinculado = aplicação encerrada
 
 
 def ir_rate(rates, inv_type: str, days: int) -> float:
@@ -61,7 +63,7 @@ def redemption_order(active, rates, on: date):
     return sorted(active, key=key)
 
 
-def _redeem(ordered, gross: float, rates, on: date):
+def _redeem(ordered, gross: float, rates, on: date, close_residual=False):
     taken = ir_total = 0.0
     for a in ordered:
         if gross <= _EPS:
@@ -73,6 +75,8 @@ def _redeem(ordered, gross: float, rates, on: date):
         ir_total += max(0.0, take - basis_taken) * ir_rate(rates, a.type, (on - a.start).days) / 100
         a.value -= take
         a.basis -= basis_taken
+        if close_residual and a.value < a.amount * RESIDUAL_PCT / 100:
+            a.value = a.basis = 0.0  # sobra é desvio do modelo, não dinheiro na conta
         gross -= take
         taken += take
     return taken, ir_total
@@ -94,13 +98,6 @@ def gross_for_net(active, net_target: float, rates, on: date) -> float:
     return gross
 
 
-def _ipca_for(ipca: dict, key: int):
-    if key in ipca:
-        return ipca[key], False
-    older = [k for k in ipca if k < key]
-    return (ipca[max(older)], True) if older else (0.0, True)
-
-
 def simulate_pool(apps, withdrawals, selic: dict, ipca: dict, rates, today: date):
     """
     apps:        [{id, investment_type, cdi_pct, amount, application_date}]
@@ -118,42 +115,38 @@ def simulate_pool(apps, withdrawals, selic: dict, ipca: dict, rates, today: date
     if not objs or objs[0].start > today:
         return _pool_result(objs, active, months, wd_details, rates, today)
 
-    base = b_start = nv_start = 0.0
+    base = b_start = nv_start = available = 0.0
     acc = dict.fromkeys(("contributions", "gross_yield", "withdrawals_gross", "withdrawals_ir", "withdrawals_net"), 0.0)
 
-    def close_month(y, m, snap, partial):
-        nonlocal base, b_start, nv_start
-        rate, est = _ipca_for(ipca, y * 100 + m)
-        if partial:
-            frac = (snap - date(y, m, 1)).days / calendar.monthrange(y, m)[1]
-            eff = (1 + rate / 100) ** frac - 1
-        else:
-            eff = rate / 100
+    def month_known(y, m):
+        return y * 100 + m in ipca and (y, m) != (today.year, today.month)
+
+    def close_month(y, m, snap):
+        nonlocal base, b_start, nv_start, available
         nv_end = sum(_net(a, rates, snap) for a in active)
         net_yield = nv_end - nv_start - acc["contributions"] + acc["withdrawals_net"]
-        inflation = b_start * eff
+        known = month_known(y, m)
+        inflation = b_start * ipca[y * 100 + m] / 100 if known else net_yield
         base += inflation
-        months.append({
-            "month": f"{y}-{m:02d}",
-            "partial": partial,
-            "ipca": rate,
-            "ipca_estimated": est,
-            "ipca_applied": eff * 100,
-            "contributions": acc["contributions"],
-            "withdrawals_gross": acc["withdrawals_gross"],
-            "withdrawals_ir": acc["withdrawals_ir"],
-            "withdrawals_net": acc["withdrawals_net"],
-            "gross_yield": acc["gross_yield"],
-            "ir": acc["gross_yield"] - net_yield,
-            "net_yield": net_yield,
-            "inflation": inflation,
-            "above_inflation": net_yield - inflation,
-            "gross_value": sum(a.value for a in active),
-            "net_value": nv_end,
-            "protected": base,
-            "available": nv_end - base,
-        })
-        nv_start, b_start = nv_end, base
+        nv_start, b_start, available = nv_end, base, nv_end - base
+        if known:
+            months.append({
+                "month": f"{y}-{m:02d}",
+                "ipca": ipca[y * 100 + m],
+                "contributions": acc["contributions"],
+                "withdrawals_gross": acc["withdrawals_gross"],
+                "withdrawals_ir": acc["withdrawals_ir"],
+                "withdrawals_net": acc["withdrawals_net"],
+                "gross_yield": acc["gross_yield"],
+                "ir": acc["gross_yield"] - net_yield,
+                "net_yield": net_yield,
+                "inflation": inflation,
+                "above_inflation": net_yield - inflation,
+                "gross_value": sum(a.value for a in active),
+                "net_value": nv_end,
+                "protected": base,
+                "available": available,
+            })
         for k in acc:
             acc[k] = 0.0
 
@@ -162,7 +155,7 @@ def simulate_pool(apps, withdrawals, selic: dict, ipca: dict, rates, today: date
     cur = (d.year, d.month)
     while d <= today:
         if (d.year, d.month) != cur:
-            close_month(*cur, d, False)
+            close_month(*cur, d)
             cur = (d.year, d.month)
 
         while ai < len(objs) and objs[ai].start == d:
@@ -175,12 +168,15 @@ def simulate_pool(apps, withdrawals, selic: dict, ipca: dict, rates, today: date
 
         while wi < len(wds) and wds[wi]["withdrawal_date"] <= d:
             w = wds[wi]
-            nv_before = sum(_net(a, rates, d) for a in active)
-            ordered = ([a for a in active if a.id == w["investment_id"]] if w.get("investment_id")
-                       else redemption_order(active, rates, d))
-            gross, ir = _redeem(ordered, w["amount"], rates, d)
+            if month_known(d.year, d.month):
+                excess = sum(_net(a, rates, d) for a in active) - base
+            else:  # rendimento do mês ainda sem IPCA não conta como excedente
+                excess = nv_start + acc["contributions"] - acc["withdrawals_net"] - base
+            target = w.get("investment_id")
+            ordered = [a for a in active if a.id == target] if target else redemption_order(active, rates, d)
+            gross, ir = _redeem(ordered, w["amount"], rates, d, close_residual=bool(target))
             net = gross - ir
-            base -= max(0.0, net - max(0.0, nv_before - base))
+            base -= max(0.0, net - max(0.0, excess))
             acc["withdrawals_gross"] += gross
             acc["withdrawals_ir"] += ir
             acc["withdrawals_net"] += net
@@ -196,11 +192,11 @@ def simulate_pool(apps, withdrawals, selic: dict, ipca: dict, rates, today: date
                     acc["gross_yield"] += inc
         d += timedelta(days=1)
 
-    close_month(*cur, today, True)
-    return _pool_result(objs, active, months, wd_details, rates, today)
+    close_month(*cur, today)
+    return _pool_result(objs, active, months, wd_details, rates, today, available)
 
 
-def _pool_result(objs, active, months, wd_details, rates, today):
+def _pool_result(objs, active, months, wd_details, rates, today, available=0.0):
     started = {a.id for a in active}
     apps_out = []
     for a in objs:
@@ -221,7 +217,6 @@ def _pool_result(objs, active, months, wd_details, rates, today):
                 "gross_value": a.amount, "basis": a.amount, "gain": 0.0,
                 "ir": 0.0, "net_value": a.amount, "redeemed_pct": 0.0,
             })
-    available = months[-1]["available"] if months else 0.0
     suggest_gross = gross_for_net(active, available, rates, today) if available > 0.005 else 0.0
     return {
         "applications": apps_out,
