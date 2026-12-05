@@ -138,8 +138,8 @@
                 ${inst.withdrawals.map(w => `
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid ${t.border};">
                         <div>
-                            <p class="text-sm">${_invDate(w.withdrawal_date)} · bruto ${_invMoney(w.amount)}</p>
-                            <p class="text-xs" style="color:${t.sub};">${w.application_date ? `da aplicação de ${_invDate(w.application_date)}` : 'automático (menor IR)'}</p>
+                            <p class="text-sm">${_invDate(w.withdrawal_date)} · bruto ${_invMoney(w.gross)}</p>
+                            <p class="text-xs" style="color:${t.sub};">${w.application_date ? `da aplicação de ${_invDate(w.application_date)}` : 'automático (menor IR)'}${w.is_net ? ' · informado pelo líquido' : ''}</p>
                             <p class="text-xs" style="color:${t.sub};">IR ${_invMoney(w.ir)} · líquido ${_invMoney(w.net)}</p>
                         </div>
                         <div style="display:flex;gap:10px;flex-shrink:0;">
@@ -407,8 +407,15 @@
                         </select>
                     </div>
                     <div>
-                        ${label('Valor bruto resgatado (R$)')}
-                        <input type="number" id="invw_amount" value="${w ? w.amount : suggested}" step="0.01" min="0.01" required style="${inputStyle}">
+                        ${label('Valor resgatado (R$)')}
+                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                            <input type="number" id="invw_amount" value="${w ? w.amount : suggested}" step="0.01" min="0.01" required style="${inputStyle}">
+                            <select id="invw_kind" style="${inputStyle}">
+                                <option value="gross" ${w?.is_net ? '' : 'selected'}>Bruto</option>
+                                <option value="net" ${w?.is_net ? 'selected' : ''}>Líquido (creditado)</option>
+                            </select>
+                        </div>
+                        <p style="font-size:11px;color:${t.sub};margin-top:5px;">Use "Líquido" com o valor que caiu na conta corrente; o app calcula o bruto e o IR.</p>
                         <p style="font-size:11px;color:${t.sub};margin-top:5px;">No automático, o resgate sai primeiro das aplicações com menor alíquota de IR e, no empate, das mais recentes (com menos de 30 dias por último, por causa do IOF). ${suggested && !w ? `Sugestão: ${_invMoney(inst.suggest_gross)} bruto ≈ ${_invMoney(inst.available)} líquido, só o que excede a inflação.` : ''}</p>
                     </div>
                     <div>
@@ -426,6 +433,7 @@
             const body = {
                 ...window._inv.withdrawTarget,
                 amount: parseFloat(document.getElementById('invw_amount').value),
+                is_net: document.getElementById('invw_kind').value === 'net',
                 withdrawal_date: document.getElementById('invw_date').value,
                 investment_id: parseInt(document.getElementById('invw_app').value) || null,
             };

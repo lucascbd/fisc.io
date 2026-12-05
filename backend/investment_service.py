@@ -82,10 +82,10 @@ def _redeem(ordered, gross: float, rates, on: date, close_residual=False):
     return taken, ir_total
 
 
-def gross_for_net(active, net_target: float, rates, on: date) -> float:
-    """Valor bruto a resgatar (na ordem do banco) para receber `net_target` líquido."""
+def gross_for_net(active, net_target: float, rates, on: date, ordered=None) -> float:
+    """Valor bruto a resgatar (na ordem do banco, ou em `ordered`) para receber `net_target` líquido."""
     remaining, gross = net_target, 0.0
-    for a in redemption_order(active, rates, on):
+    for a in (ordered if ordered is not None else redemption_order(active, rates, on)):
         if remaining <= _EPS:
             break
         if a.value <= _EPS:
@@ -101,7 +101,7 @@ def gross_for_net(active, net_target: float, rates, on: date) -> float:
 def simulate_pool(apps, withdrawals, selic: dict, ipca: dict, rates, today: date):
     """
     apps:        [{id, investment_type, cdi_pct, amount, application_date}]
-    withdrawals: [{id, amount, withdrawal_date, investment_id|None}]
+    withdrawals: [{id, amount, withdrawal_date, investment_id|None, is_net}]  (is_net: amount é o líquido creditado)
     selic:       {date: % ao dia}
     ipca:        {YYYYMM: % no mês}
     rates:       [(tipo, min_days, max_days, %)]
@@ -174,7 +174,8 @@ def simulate_pool(apps, withdrawals, selic: dict, ipca: dict, rates, today: date
                 excess = nv_start + acc["contributions"] - acc["withdrawals_net"] - base
             target = w.get("investment_id")
             ordered = [a for a in active if a.id == target] if target else redemption_order(active, rates, d)
-            gross, ir = _redeem(ordered, w["amount"], rates, d, close_residual=bool(target))
+            amount = gross_for_net(active, w["amount"], rates, d, ordered) if w.get("is_net") else w["amount"]
+            gross, ir = _redeem(ordered, amount, rates, d, close_residual=bool(target))
             net = gross - ir
             base -= max(0.0, net - max(0.0, excess))
             acc["withdrawals_gross"] += gross

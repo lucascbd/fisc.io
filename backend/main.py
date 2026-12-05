@@ -58,6 +58,7 @@ _safe_add_column('CREATE INDEX IF NOT EXISTS idx_ipca_d4 ON ipca ("D4C", "D4N")'
 _safe_add_column(investment_service.IR_SEED_SQL)
 _safe_add_column("ALTER TABLE investment_withdrawals ADD COLUMN IF NOT EXISTS investment_id INTEGER REFERENCES investments(id) ON DELETE CASCADE")
 _safe_add_column("CREATE INDEX IF NOT EXISTS ix_investment_withdrawals_investment_id ON investment_withdrawals (investment_id)")
+_safe_add_column("ALTER TABLE investment_withdrawals ADD COLUMN IF NOT EXISTS is_net BOOLEAN NOT NULL DEFAULT FALSE")
 
 # ── TTL cache em memória (invalida por prefixo) ──────────────────────────────
 _ttl_cache: dict = {}
@@ -3058,6 +3059,7 @@ class InvestmentWithdrawalIn(BaseModel):
     amount: float
     withdrawal_date: str
     investment_id: Optional[int] = None
+    is_net: bool = False
 
 
 def _parse_past_date(value: str, label: str) -> date:
@@ -3092,7 +3094,7 @@ def _app_input(a: Investment) -> dict:
 
 def _wd_input(w: InvestmentWithdrawal) -> dict:
     return {"id": w.id, "amount": float(w.amount), "withdrawal_date": w.withdrawal_date,
-            "investment_id": w.investment_id}
+            "investment_id": w.investment_id, "is_net": bool(w.is_net)}
 
 
 @app.get(f"{settings.API_V1_PREFIX}/investments/summary")
@@ -3122,6 +3124,7 @@ def investments_summary(db: Session = Depends(get_db), current_user: User = Depe
         withdrawals = [{
             "id": w.id, "amount": float(w.amount), "withdrawal_date": w.withdrawal_date.isoformat(),
             "investment_id": w.investment_id, "application_date": app_dates.get(w.investment_id),
+            "is_net": bool(w.is_net),
             **res["withdrawals"].get(w.id, {"gross": 0.0, "ir": 0.0, "net": 0.0}),
         } for w in sorted(p["wds"], key=lambda w: (w.withdrawal_date, w.id), reverse=True)]
         started = [c for c in applications if c["started"]]
@@ -3245,11 +3248,12 @@ def _check_withdrawal(db: Session, user_id: int, data: InvestmentWithdrawalIn, e
                 if w.investment_type == data.investment_type and w.institution == data.institution
                 and w.withdrawal_date <= d and w.id != exclude_id]
     res = investment_service.simulate_pool(pool_apps, pool_wds, selic, ipca, rates, d)
-    balance = sum(c["gross_value"] for c in res["applications"]
+    kind = "net_value" if data.is_net else "gross_value"
+    balance = sum(c[kind] for c in res["applications"]
                   if c["started"] and (not data.investment_id or c["id"] == data.investment_id))
     if data.amount > balance + 0.01:
         raise HTTPException(status_code=422,
-                            detail=f"Saldo bruto em {d.strftime('%d/%m/%Y')} é R$ {balance:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."))
+                            detail=f"Saldo {'líquido' if data.is_net else 'bruto'} em {d.strftime('%d/%m/%Y')} é R$ {balance:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."))
     return d
 
 
@@ -3258,7 +3262,7 @@ def create_investment_withdrawal(data: InvestmentWithdrawalIn, db: Session = Dep
     d = _check_withdrawal(db, current_user.id, data)
     w = InvestmentWithdrawal(user_id=current_user.id, investment_type=data.investment_type,
                              institution=data.institution, amount=data.amount, withdrawal_date=d,
-                             investment_id=data.investment_id or None)
+                             investment_id=data.investment_id or None, is_net=data.is_net)
     db.add(w)
     db.commit()
     return {"id": w.id}
@@ -3273,6 +3277,7 @@ def update_investment_withdrawal(withdrawal_id: int, data: InvestmentWithdrawalI
     d = _check_withdrawal(db, current_user.id, data, exclude_id=w.id)
     w.investment_type, w.institution = data.investment_type, data.institution
     w.amount, w.withdrawal_date, w.investment_id = data.amount, d, data.investment_id or None
+    w.is_net = data.is_net
     db.commit()
     return {"ok": True}
 

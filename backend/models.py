@@ -312,5 +312,6 @@ class InvestmentWithdrawal(Base):
     investment_type = Column(String(20), nullable=False, default="CDB")
     institution     = Column(String(100), nullable=False)
     amount          = Column(Numeric(14, 2), nullable=False)
+    is_net          = Column(Boolean, nullable=False, default=False)  # amount = líquido creditado
     withdrawal_date = Column(Date, nullable=False)
     created_at      = Column(DateTime(timezone=True), server_default=func.now())
