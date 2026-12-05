@@ -9,12 +9,14 @@ Modelo (por "carteira" = tipo de investimento + instituição):
   resgate é proporcional e os impostos incidem só sobre a parcela de rendimento, pelos dias
   corridos daquela aplicação: IOF regressivo nos primeiros 29 dias e IR sobre (rendimento − IOF).
 - Valor líquido = valor bruto − IR − IOF que seriam pagos resgatando tudo naquela data.
-- Base protegida: soma dos aportes corrigida mês a mês pelo IPCA. O que exceder essa base
-  (valor líquido − base) é o que pode ser sacado sem perder poder de compra. Saques acima do
-  excedente reduzem a base.
+- Base protegida: soma dos aportes corrigida pelo IPCA, pro rata pelos dias corridos em que o
+  dinheiro ficou aplicado no mês (resgatado no dia 5, só paga 5 dias de inflação). O que exceder
+  essa base (valor líquido − base) é o que pode ser sacado sem perder poder de compra. Saques acima
+  do excedente reduzem a base; quando todas as aplicações se esgotam, a base volta a zero.
 - Só contam meses fechados com IPCA divulgado. O rendimento de meses sem IPCA (inclusive o mês
   corrente) fica integralmente na base até o índice sair.
 """
+import calendar
 from datetime import date, timedelta
 
 IR_SEED_SQL = """
@@ -134,21 +136,28 @@ def simulate_pool(apps, withdrawals, selic: dict, ipca: dict, rates, today: date
     if not objs or objs[0].start > today:
         return _pool_result(objs, active, months, wd_details, rates, today)
 
-    base = b_start = nv_start = available = 0.0
+    # accrued: inflação do mês corrente já incorrida (base × IPCA diário pro rata), ainda não somada à base.
+    base = accrued = month_infl = nv_start = available = 0.0
     acc = dict.fromkeys(("contributions", "gross_yield", "withdrawals_gross", "withdrawals_ir", "withdrawals_iof",
                          "withdrawals_net"), 0.0)
 
     def month_known(y, m):
         return y * 100 + m in ipca and (y, m) != (today.year, today.month)
 
+    def pool_empty():
+        return sum(a.value for a in active) < CLOSED_BELOW
+
     def close_month(y, m, snap):
-        nonlocal base, b_start, nv_start, available
+        nonlocal base, accrued, month_infl, nv_start, available
         nv_end = sum(_net(a, rates, snap) for a in active)
         net_yield = nv_end - nv_start - acc["contributions"] + acc["withdrawals_net"]
         known = month_known(y, m)
-        inflation = b_start * ipca[y * 100 + m] / 100 if known else net_yield
-        base += inflation
-        nv_start, b_start, available = nv_end, base, nv_end - base
+        inflation = month_infl + accrued if known else net_yield
+        base += accrued if known else net_yield
+        accrued = month_infl = 0.0
+        if pool_empty():
+            base = 0.0
+        nv_start, available = nv_end, nv_end - base
         if known:
             months.append({
                 "month": f"{y}-{m:02d}",
@@ -189,6 +198,9 @@ def simulate_pool(apps, withdrawals, selic: dict, ipca: dict, rates, today: date
 
         while wi < len(wds) and wds[wi]["withdrawal_date"] <= d:
             w = wds[wi]
+            base += accrued  # incorpora a inflação incorrida até hoje antes de abater o saque
+            month_infl += accrued
+            accrued = 0.0
             if month_known(d.year, d.month):
                 excess = sum(_net(a, rates, d) for a in active) - base
             else:  # rendimento do mês ainda sem IPCA não conta como excedente
@@ -197,12 +209,17 @@ def simulate_pool(apps, withdrawals, selic: dict, ipca: dict, rates, today: date
             gross, ir, iof = _redeem(ordered, gross_for_net(ordered, w["amount"], rates, d), rates, d)
             net = gross - ir - iof
             base -= max(0.0, net - max(0.0, excess))
+            if pool_empty():
+                base = 0.0
             acc["withdrawals_gross"] += gross
             acc["withdrawals_ir"] += ir
             acc["withdrawals_iof"] += iof
             acc["withdrawals_net"] += net
             wd_details[w["id"]] = {"gross": gross, "ir": ir, "iof": iof, "net": net}
             wi += 1
+
+        if month_known(d.year, d.month):  # inflação do dia sobre o que ficou aplicado
+            accrued += base * ipca[d.year * 100 + d.month] / 100 / calendar.monthrange(d.year, d.month)[1]
 
         if d < today:
             r = selic.get(d)

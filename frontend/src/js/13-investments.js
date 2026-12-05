@@ -208,7 +208,7 @@
             return `
                 <div class="bg-white rounded-lg shadow p-4 mb-4">
                     <h3 class="font-bold mb-1" style="font-size:1rem;">Rendimento mensal × IPCA</h3>
-                    <p class="text-xs mb-2" style="color:${t.sub};">Rendimento líquido de IR menos a correção do capital pelo IPCA do mês. O excedente que não for sacado acumula no "Pode sacar". Só entram meses com IPCA divulgado${d.ipca_last_month ? ` (último: ${_invMonth(d.ipca_last_month)})` : ''}; o rendimento dos meses seguintes passa a contar quando o índice sair.</p>
+                    <p class="text-xs mb-2" style="color:${t.sub};">Rendimento líquido de IR menos a correção do capital pelo IPCA do mês, proporcional aos dias em que o dinheiro ficou aplicado. O excedente que não for sacado acumula no "Pode sacar". Só entram meses com IPCA divulgado${d.ipca_last_month ? ` (último: ${_invMonth(d.ipca_last_month)})` : ''}; o rendimento dos meses seguintes passa a contar quando o índice sair.</p>
                     <div style="overflow-x:auto;">
                     <table style="width:100%;font-size:12px;border-collapse:collapse;">
                         <thead><tr style="color:${t.sub};font-size:11px;">
