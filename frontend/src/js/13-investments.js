@@ -59,7 +59,7 @@
                     </div>
                     <div class="bg-white rounded-lg shadow p-3">
                         <p class="text-xs" style="color:${t.sub};">📈 Líquido</p>
-                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${formatBRL(totalNet)}</p>
+                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${t.blue} !important;">${formatBRL(totalNet)}</p>
                     </div>
                     <div class="bg-white rounded-lg shadow p-3">
                         <p class="text-xs" style="color:${t.sub};">🟢 Pode sacar</p>
@@ -96,7 +96,7 @@
                         <p class="text-xs" style="color:${t.sub};">Aplicado ${_invMoney(inst.applied)} · rend. ${_invMoney(inst.gain)}</p>
                     </div>
                     <div style="text-align:right;flex-shrink:0;">
-                        <p class="font-bold">${_invMoney(inst.net_value)}</p>
+                        <p class="font-bold" style="color:${t.blue} !important;">${_invMoney(inst.net_value)}</p>
                         <p class="text-xs" style="color:${inst.available >= 0 ? t.green : t.red};">pode sacar ${_invMoney(avail)}</p>
                     </div>
                     <span style="color:${t.sub};font-size:12px;transition:transform .2s;transform:rotate(${open ? 90 : 0}deg);">❯</span>
@@ -114,7 +114,7 @@
                         ${a.notes ? `<p class="text-xs" style="color:${t.sub};">${_invEsc(a.notes)}</p>` : ''}
                     </div>
                     <div style="text-align:right;flex-shrink:0;">
-                        <p class="text-sm font-bold">${_invMoney(a.net_value)}</p>
+                        <p class="text-sm font-bold" style="color:${t.blue} !important;">${_invMoney(a.net_value)}</p>
                         <p class="text-xs" style="color:${t.sub};">bruto ${_invMoney(a.gross_value)}</p>
                         <p class="text-xs" style="color:${t.sub};">IR ${_invMoney(a.ir)}${a.iof > 0.005 ? ` · IOF ${_invMoney(a.iof)}` : ''}</p>
                         <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:2px;">
@@ -194,14 +194,12 @@
                     </td>
                     <td style="padding:8px 4px;text-align:right;white-space:nowrap;">
                         ${_invMoney(m.net_yield)}
-                        <br><span style="font-size:10px;color:${t.sub};">bruto ${formatBRL(m.gross_yield)}</span>
                     </td>
                     <td style="padding:8px 4px;text-align:right;white-space:nowrap;">
                         ${m.selic != null ? `${fmtPct(m.selic)}%` : '—'}
                     </td>
                     <td style="padding:8px 4px;text-align:right;white-space:nowrap;">
                         ${fmtPct(m.ipca)}%
-                        <br><span style="font-size:10px;color:${t.sub};">${_invMoney(m.inflation)}</span>
                     </td>
                     <td style="padding:8px 4px;text-align:right;white-space:nowrap;font-weight:600;color:${m.above_inflation >= 0 ? t.green : t.red};">
                         ${_invMoney(m.above_inflation)}
