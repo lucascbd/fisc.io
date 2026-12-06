@@ -45,6 +45,11 @@
             const real = _invRealReturn(_invActiveMonths(d));
             const netRate = _invNetRate(_invActiveMonths(d));
             const netFlow = _invNetFlow(d);
+            // Toggle do tile: histórico (meses com aplicação) × atual (última Selic diária anualizada vs. IPCA 12 meses)
+            const selicNow = window._inv.selicNow;
+            const selicVs = selicNow
+                ? (d.selic_last_annual != null && d.ipca_12m != null ? ((1 + d.selic_last_annual / 100) / (1 + d.ipca_12m / 100) - 1) * 100 : null)
+                : (real ? real.real : null);
 
             const selicInfo = d.selic_last_date
                 ? `Selic ${fmtPct(d.selic_last_annual)}% a.a. · dados até ${_invDate(d.selic_last_date)}`
@@ -64,11 +69,11 @@
                         <p class="text-xs" style="color:${t.sub};">📈 Líquido</p>
                         <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${t.blue} !important;">${formatBRL(totalNet)}${netRate != null ? ` <span style="font-size:0.75rem;font-weight:500;color:${t.txt} !important;">(${fmtPct(netRate.rate, 1)}% a.a.)</span>` : ''}</p>
                     </div>
-                    <div class="bg-white rounded-lg shadow p-3">
-                        <p class="text-xs" style="color:${t.sub};">📊 Selic vs. IPCA a.a.</p>
-                        ${real ? `
-                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;color:${real.real >= 0 ? t.green : t.red} !important;">${fmtPct(real.real, 1)}%</p>` : `
-                        <p class="font-bold mt-1" style="font-size:0.95rem;">—</p>`}
+                    <div class="bg-white rounded-lg shadow p-3" onclick="_invToggleSelicMode()" style="cursor:pointer;user-select:none;">
+                        <p class="text-xs" style="color:${t.sub};display:flex;justify-content:space-between;gap:4px;">
+                            <span>📊 Selic vs. IPCA a.a.</span><span style="font-size:10px;">⇄</span>
+                        </p>
+                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;${selicVs != null ? `color:${selicVs >= 0 ? t.green : t.red} !important;` : ''}">${selicVs != null ? `${fmtPct(selicVs, 1)}%` : '—'} <span style="font-size:0.7rem;font-weight:500;color:${t.sub} !important;">${selicNow ? 'atual' : 'histórico'}</span></p>
                     </div>
                     <div class="bg-white rounded-lg shadow p-3">
                         <p class="text-xs" style="color:${t.sub};">🎯 Líquido vs. IPCA a.a.</p>
@@ -258,6 +263,13 @@
             const ann = f => (Math.pow(f, 12 / ms.length) - 1) * 100;
             return { months: ms.length, selic: ann(fs), ipca: ann(fi), real: (Math.pow(fs / fi, 12 / ms.length) - 1) * 100 };
         }
+
+        window._inv.selicNow = (() => { try { return localStorage.getItem('inv_selic_now') === '1'; } catch (e) { return false; } })();
+        window._invToggleSelicMode = function() {
+            window._inv.selicNow = !window._inv.selicNow;
+            try { localStorage.setItem('inv_selic_now', window._inv.selicNow ? '1' : '0'); } catch (e) {}
+            _invRender();
+        };
 
         window._invToggleYear = function(y) {
             const open = window._inv.yearsOpen;

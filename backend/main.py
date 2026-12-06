@@ -8,6 +8,7 @@ from sqlalchemy import func, extract, or_, text
 from datetime import datetime, timedelta, date
 from jose import JWTError, jwt
 from typing import List, Optional
+import math
 import json
 import os
 import uuid
@@ -3157,6 +3158,8 @@ def investments_summary(db: Session = Depends(get_db), current_user: User = Depe
         "selic_last_date": last_selic.date.isoformat() if last_selic else None,
         "selic_last_annual": round(((1 + float(last_selic.rate) / 100) ** 252 - 1) * 100, 2) if last_selic else None,
         "ipca_last_month": f"{max(ipca) // 100}-{max(ipca) % 100:02d}" if ipca else None,
+        # IPCA acumulado nos últimos 12 meses divulgados (composto)
+        "ipca_12m": (math.prod(1 + ipca[k] / 100 for k in sorted(ipca)[-12:]) - 1) * 100 if len(ipca) >= 12 else None,
     }
 
 
