@@ -137,7 +137,7 @@ def simulate_pool(apps, withdrawals, selic: dict, ipca: dict, rates, today: date
         return _pool_result(objs, active, months, wd_details, rates, today)
 
     # accrued: inflação do mês corrente já incorrida (base × IPCA diário pro rata), ainda não somada à base.
-    base = accrued = month_infl = nv_start = available = 0.0
+    base = accrued = month_infl = nv_start = available = nv_days = 0.0
     acc = dict.fromkeys(("contributions", "gross_yield", "withdrawals_gross", "withdrawals_ir", "withdrawals_iof",
                          "withdrawals_net"), 0.0)
 
@@ -148,7 +148,7 @@ def simulate_pool(apps, withdrawals, selic: dict, ipca: dict, rates, today: date
         return sum(a.value for a in active) < CLOSED_BELOW
 
     def close_month(y, m, snap):
-        nonlocal base, accrued, month_infl, nv_start, available
+        nonlocal base, accrued, month_infl, nv_start, available, nv_days
         nv_end = sum(_net(a, rates, snap) for a in active)
         net_yield = nv_end - nv_start - acc["contributions"] + acc["withdrawals_net"]
         known = month_known(y, m)
@@ -170,6 +170,8 @@ def simulate_pool(apps, withdrawals, selic: dict, ipca: dict, rates, today: date
                 "gross_yield": acc["gross_yield"],
                 "ir": acc["gross_yield"] - net_yield,
                 "net_yield": net_yield,
+                # capital médio do mês (valor líquido ao fim de cada dia ÷ dias do mês): base da taxa mensal
+                "avg_capital": nv_days / calendar.monthrange(y, m)[1],
                 "inflation": inflation,
                 "above_inflation": net_yield - inflation,
                 "gross_value": sum(a.value for a in active),
@@ -177,6 +179,7 @@ def simulate_pool(apps, withdrawals, selic: dict, ipca: dict, rates, today: date
                 "protected": base,
                 "available": available,
             })
+        nv_days = 0.0
         for k in acc:
             acc[k] = 0.0
 
@@ -218,6 +221,7 @@ def simulate_pool(apps, withdrawals, selic: dict, ipca: dict, rates, today: date
             wd_details[w["id"]] = {"gross": gross, "ir": ir, "iof": iof, "net": net}
             wi += 1
 
+        nv_days += sum(_net(a, rates, d) for a in active)
         if month_known(d.year, d.month):  # inflação do dia sobre o que ficou aplicado
             accrued += base * ipca[d.year * 100 + d.month] / 100 / calendar.monthrange(d.year, d.month)[1]
 
@@ -279,7 +283,7 @@ def month_selic(selic: dict, month: str):
 
 MONTH_SUM_FIELDS = (
     "contributions", "withdrawals_gross", "withdrawals_ir", "withdrawals_iof", "withdrawals_net", "gross_yield", "ir",
-    "net_yield", "inflation", "above_inflation", "gross_value", "net_value", "protected", "available",
+    "net_yield", "avg_capital", "inflation", "above_inflation", "gross_value", "net_value", "protected", "available",
 )
 
 
