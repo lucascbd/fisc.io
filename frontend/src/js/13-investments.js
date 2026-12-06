@@ -44,7 +44,7 @@
             const totalNet = d.sections.reduce((s, x) => s + x.net_value, 0);
             const real = _invRealReturn(_invActiveMonths(d));
             const netRate = _invNetRate(_invActiveMonths(d));
-            const netFlow = _invNetFlow(_invActiveMonths(d));
+            const netFlow = _invNetFlow(d);
 
             const selicInfo = d.selic_last_date
                 ? `Selic ${fmtPct(d.selic_last_annual)}% a.a. · dados até ${_invDate(d.selic_last_date)}`
@@ -77,7 +77,7 @@
                     <div class="bg-white rounded-lg shadow p-3">
                         <p class="text-xs" style="color:${t.sub};">⚖️ Rendimento net</p>
                         <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${netFlow ? `color:${netFlow.amount >= 0 ? t.green : t.red} !important;` : ''}">${netFlow ? formatBRL(netFlow.amount) : '—'}</p>
-                        ${netFlow ? `<p style="font-size:0.75rem;font-weight:500;color:${t.txt};margin-top:1px;">(${fmtPct(netFlow.rate)}% a.a.)</p>` : ''}
+                        ${netFlow && netFlow.rate != null ? `<p style="font-size:0.75rem;font-weight:500;color:${t.txt};margin-top:1px;">(${fmtPct(netFlow.rate)}% a.a.)</p>` : ''}
                     </div>
                     <div class="bg-white rounded-lg shadow p-3">
                         <p class="text-xs" style="color:${t.sub};">🟢 Pode sacar</p>
@@ -218,15 +218,25 @@
             return { rate: ann(f), real: ann(f / fi) };  // real: (1 + líquido) ÷ (1 + IPCA) − 1
         }
 
-        // Rendimento net: rendimento acima do IPCA menos tudo o que foi resgatado. Zero = sacou exatamente o
-        // excedente; positivo = deixou rendendo; negativo = resgatou capital. Taxa a.a. = valor ÷ capital médio
-        // em anos (soma dos capitais médios mensais ÷ 12), sem composição.
-        function _invNetFlow(months) {
-            const ms = months.filter(m => m.avg_capital > 0.5);
-            if (!ms.length) return null;
-            const amount = ms.reduce((s, m) => s + m.above_inflation - m.withdrawals_net, 0);
-            const capYears = ms.reduce((s, m) => s + m.avg_capital, 0) / 12;
-            return { amount, rate: amount / capYears * 100 };
+        // Rendimento net (mesma conta da planilha): resgates − aportes + rendimento acima do IPCA, em % dos
+        // aportes, dividido pelos anos entre a primeira e a última aplicação (DAYS360/360).
+        function _invDays360(a, b) {
+            const [y1, m1, d1] = a.split('-').map(Number), [y2, m2, d2] = b.split('-').map(Number);
+            const s = Math.min(d1, 30), e = d2 === 31 && s === 30 ? 30 : d2;
+            return (y2 - y1) * 360 + (m2 - m1) * 30 + (e - s);
+        }
+
+        function _invNetFlow(d) {
+            const insts = d.sections.flatMap(s => s.institutions);
+            const apps = insts.flatMap(i => i.applications);
+            if (!apps.length) return null;
+            const contributions = apps.reduce((s, a) => s + a.amount, 0);
+            const withdrawals = insts.flatMap(i => i.withdrawals).reduce((s, w) => s + w.amount, 0);
+            const above = d.months.reduce((s, m) => s + m.above_inflation, 0);
+            const dates = apps.map(a => a.application_date).sort();
+            const years = _invDays360(dates[0], dates[dates.length - 1]) / 360;
+            const amount = withdrawals - contributions + above;
+            return { amount, rate: years > 0 ? amount / contributions / years * 100 : null };
         }
 
         function _invRealReturn(months) {
