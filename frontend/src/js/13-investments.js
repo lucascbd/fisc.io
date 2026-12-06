@@ -129,9 +129,9 @@
                         <span style="color:${t.sub};font-size:12px;transition:transform .2s;transform:rotate(${open ? 90 : 0}deg);">❯</span>
                     </div>
                     ${line(`Aplicado ${_invMoney(inst.applied)}`,
-                           `saque${month ? ` (${_invMonthLong(month)})` : ''} ${_invMoney(inst.available)}`)}
-                    ${line(`rend. líquido ${_invMoney(inst.net_value - inst.applied)}`,
-                           `var. net ${inst.var_net < 0 ? '-' : ''}R$ ${Math.round(Math.abs(inst.var_net)).toLocaleString('pt-BR')}`)}
+                           `Saque${month ? ` (${_invMonthLong(month)})` : ''} ${_invMoney(inst.available)}`)}
+                    ${line(`Rend. líquido ${_invMoney(inst.net_value - inst.applied)}`,
+                           `Var. net ${inst.var_net < 0 ? '-' : ''}R$ ${Math.round(Math.abs(inst.var_net)).toLocaleString('pt-BR')}`)}
                 </div>`;
             return `<div class="bg-white rounded-lg shadow p-4 mb-3">${head}${open ? _invInstitutionDetail(inst, si, ii, t) : ''}</div>`;
         }
