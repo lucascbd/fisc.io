@@ -76,11 +76,11 @@
                     </div>
                     <div class="bg-white rounded-lg shadow p-3" onclick="_invToggleSelicMode()" style="cursor:pointer;user-select:none;">
                         <p class="text-xs" style="color:${t.sub};">📊 Selic vs. IPCA a.a.</p>
-                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;${selicVs != null ? `color:${selicVs >= 0 ? t.green : t.red} !important;` : ''}">${selicVs != null ? `${fmtPct(selicVs, 1)}%` : '—'} <span style="font-size:0.7rem;font-weight:500;color:${t.sub} !important;">${selicNow ? 'atual' : 'histórico'} ⇄</span></p>
+                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;${selicVs != null ? `color:${selicVs >= 0 ? t.green : t.red} !important;` : ''}">${selicVs != null ? `${fmtPct(selicVs, 1)}%` : '—'} <span style="font-size:0.7rem;font-weight:500;color:${t.sub} !important;">${selicNow ? 'atual' : 'histórico'} <span style="font-size:1rem;line-height:1;vertical-align:-1px;">🗘</span></span></p>
                     </div>
                     <div class="bg-white rounded-lg shadow p-3" onclick="_invToggleNet12m()" style="cursor:pointer;user-select:none;">
                         <p class="text-xs" style="color:${t.sub};">🎯 Líquido vs. IPCA a.a.</p>
-                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;${netVs ? `color:${netVs.real >= 0 ? t.green : t.red} !important;` : ''}">${netVs ? `${fmtPct(netVs.real, 1)}%` : '—'} <span style="font-size:0.7rem;font-weight:500;color:${t.sub} !important;">${net12m ? '12m' : 'histórico'} ⇄</span></p>
+                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;${netVs ? `color:${netVs.real >= 0 ? t.green : t.red} !important;` : ''}">${netVs ? `${fmtPct(netVs.real, 1)}%` : '—'} <span style="font-size:0.7rem;font-weight:500;color:${t.sub} !important;">${net12m ? '12m' : 'histórico'} <span style="font-size:1rem;line-height:1;vertical-align:-1px;">🗘</span></span></p>
                     </div>
                     <div class="bg-white rounded-lg shadow p-3">
                         <p class="text-xs" style="color:${t.sub};">⚖️ Variação net</p>
