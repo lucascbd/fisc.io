@@ -89,7 +89,7 @@
                         <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${netFlow ? `color:${netFlow.amount >= 0 ? t.green : t.red} !important;` : ''}">${netFlow ? Math.round(netFlow.amount).toLocaleString('pt-BR') : '—'}${netFlow && netFlow.rate != null ? ` <span style="font-size:0.75rem;font-weight:500;color:${t.txt} !important;">(${fmtPct(netFlow.rate, 1)}% a.a.)</span>` : ''}</p>
                     </div>
                     <div class="bg-white rounded-lg shadow p-3">
-                        <p class="text-xs" style="color:${t.sub};">🟢 Pode sacar${d.available_month ? ` (${_invMonthLong(d.available_month)})` : ''}</p>
+                        <p class="text-xs" style="color:${t.sub};">🟢 Saque${d.available_month ? ` (${_invMonthLong(d.available_month)})` : ''}</p>
                         <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${d.available >= 0 ? t.green : t.red} !important;">${formatBRL(d.available)}</p>
                     </div>
                 </div>`;
@@ -114,18 +114,24 @@
         function _invInstitutionCard(inst, si, ii, t) {
             const key = `${si}:${inst.institution}`;
             const open = window._inv.expanded.has(key);
+            const month = window._inv.data.available_month;
+            const line = (left, right, color) => `
+                <div style="display:flex;justify-content:space-between;gap:8px;margin-top:2px;">
+                    <span style="font-size:11px;color:${t.sub};white-space:nowrap;">${left}</span>
+                    <span style="font-size:11px;color:${color};white-space:nowrap;">${right}</span>
+                </div>`;
             const head = `
-                <div onclick="_invToggle('${si}', ${ii})" style="display:flex;align-items:center;gap:10px;cursor:pointer;">
-                    ${_invIcon(inst.institution_icon, 32)}
-                    <div style="flex:1;min-width:0;">
-                        <p class="font-bold" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_invEsc(inst.institution)}</p>
-                        <p class="text-xs" style="color:${t.sub};">Aplicado ${_invMoney(inst.applied)} · rend. líquido ${_invMoney(inst.net_value - inst.applied)}</p>
+                <div onclick="_invToggle('${si}', ${ii})" style="cursor:pointer;">
+                    <div style="display:flex;align-items:center;gap:10px;">
+                        ${_invIcon(inst.institution_icon, 32)}
+                        <p class="font-bold" style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_invEsc(inst.institution)}</p>
+                        <p class="font-bold" style="color:${t.blue} !important;white-space:nowrap;">${_invMoney(inst.net_value)}</p>
+                        <span style="color:${t.sub};font-size:12px;transition:transform .2s;transform:rotate(${open ? 90 : 0}deg);">❯</span>
                     </div>
-                    <div style="text-align:right;flex-shrink:0;">
-                        <p class="font-bold" style="color:${t.blue} !important;">${_invMoney(inst.net_value)}</p>
-                        <p class="text-xs" style="color:${inst.available >= 0 ? t.green : t.red};">pode sacar ${_invMoney(inst.available)}</p>
-                    </div>
-                    <span style="color:${t.sub};font-size:12px;transition:transform .2s;transform:rotate(${open ? 90 : 0}deg);">❯</span>
+                    ${line(`Aplicado ${_invMoney(inst.applied)}`,
+                           `saque${month ? ` (${_invMonthLong(month)})` : ''} ${_invMoney(inst.available)}`, inst.available >= 0 ? t.green : t.red)}
+                    ${line(`rend. líquido ${_invMoney(inst.net_value - inst.applied)}`,
+                           `var. net ${inst.var_net < 0 ? '-' : ''}R$ ${Math.round(Math.abs(inst.var_net)).toLocaleString('pt-BR')}`, inst.var_net >= 0 ? t.green : t.red)}
                 </div>`;
             return `<div class="bg-white rounded-lg shadow p-4 mb-3">${head}${open ? _invInstitutionDetail(inst, si, ii, t) : ''}</div>`;
         }
