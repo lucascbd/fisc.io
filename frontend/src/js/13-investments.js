@@ -80,7 +80,7 @@
                         <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;${netRate ? `color:${netRate.real >= 0 ? t.green : t.red} !important;` : ''}">${netRate ? `${fmtPct(netRate.real, 1)}%` : '—'}</p>
                     </div>
                     <div class="bg-white rounded-lg shadow p-3">
-                        <p class="text-xs" style="color:${t.sub};">⚖️ Rendimento net</p>
+                        <p class="text-xs" style="color:${t.sub};">⚖️ Variação net</p>
                         <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${netFlow ? `color:${netFlow.amount >= 0 ? t.green : t.red} !important;` : ''}">${netFlow ? Math.round(netFlow.amount).toLocaleString('pt-BR') : '—'}${netFlow && netFlow.rate != null ? ` <span style="font-size:0.75rem;font-weight:500;color:${t.txt} !important;">(${fmtPct(netFlow.rate, 1)}% a.a.)</span>` : ''}</p>
                     </div>
                     <div class="bg-white rounded-lg shadow p-3">
@@ -222,7 +222,7 @@
             return { rate: ann(f), real: ann(f / fi) };  // real: (1 + líquido) ÷ (1 + IPCA) − 1
         }
 
-        // Rendimento net: rendimento acima do IPCA − resgates (0 = sacou exatamente o rendimento real; positivo =
+        // Variação net: rendimento acima do IPCA − resgates (0 = sacou exatamente o rendimento real; positivo =
         // a reserva cresce; negativo = consumiu capital), em % dos aportes, dividido pelos anos em que havia
         // dinheiro aplicado (dias cobertos por ao menos uma aplicação, da aplicação ao resgate que a esgotou,
         // até o último dia do último mês com IPCA; ÷ 365). Aportes e resgates depois do corte ficam de fora.
