@@ -101,7 +101,7 @@
                     ${_invIcon(inst.institution_icon, 32)}
                     <div style="flex:1;min-width:0;">
                         <p class="font-bold" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_invEsc(inst.institution)}</p>
-                        <p class="text-xs" style="color:${t.sub};">Aplicado ${_invMoney(inst.applied)} · rend. ${_invMoney(inst.gain)}</p>
+                        <p class="text-xs" style="color:${t.sub};">Aplicado ${_invMoney(inst.applied)} · rend. líquido ${_invMoney(inst.net_value - inst.applied)}</p>
                     </div>
                     <div style="text-align:right;flex-shrink:0;">
                         <p class="font-bold" style="color:${t.blue} !important;">${_invMoney(inst.net_value)}</p>
