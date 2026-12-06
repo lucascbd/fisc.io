@@ -45,6 +45,10 @@
             const totalNet = d.sections.reduce((s, x) => s + x.net_value, 0);
             const real = _invRealReturn(_invActiveMonths(d));
             const netRate = _invNetRate(_invActiveMonths(d));
+            // Toggle do tile Líquido vs. IPCA: histórico (todos os meses com aplicação) × 12m (só os meses com
+            // aplicação dentro dos últimos 12 meses com IPCA)
+            const net12m = window._inv.net12m;
+            const netVs = net12m ? _invNetRate(_invActiveMonths(d).filter(m => d.ipca_last_month && m.month > _invMonthsBack(d.ipca_last_month, 12))) : netRate;
             const netFlow = _invNetFlow(d);
             // Toggle do tile: histórico (meses com aplicação) × atual (última Selic diária anualizada vs. IPCA 12 meses)
             const selicNow = window._inv.selicNow;
@@ -71,14 +75,12 @@
                         <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${t.blue} !important;">${formatBRL(totalNet)}${netRate != null ? ` <span style="font-size:0.75rem;font-weight:500;color:${t.txt} !important;">(${fmtPct(netRate.rate, 1)}% a.a.)</span>` : ''}</p>
                     </div>
                     <div class="bg-white rounded-lg shadow p-3" onclick="_invToggleSelicMode()" style="cursor:pointer;user-select:none;">
-                        <p class="text-xs" style="color:${t.sub};display:flex;justify-content:space-between;gap:4px;">
-                            <span>📊 Selic vs. IPCA a.a.</span><span style="font-size:10px;">⇄</span>
-                        </p>
-                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;${selicVs != null ? `color:${selicVs >= 0 ? t.green : t.red} !important;` : ''}">${selicVs != null ? `${fmtPct(selicVs, 1)}%` : '—'} <span style="font-size:0.7rem;font-weight:500;color:${t.sub} !important;">${selicNow ? 'atual' : 'histórico'}</span></p>
+                        <p class="text-xs" style="color:${t.sub};">📊 Selic vs. IPCA a.a.</p>
+                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;${selicVs != null ? `color:${selicVs >= 0 ? t.green : t.red} !important;` : ''}">${selicVs != null ? `${fmtPct(selicVs, 1)}%` : '—'} <span style="font-size:0.7rem;font-weight:500;color:${t.sub} !important;">${selicNow ? 'atual' : 'histórico'} ⇄</span></p>
                     </div>
-                    <div class="bg-white rounded-lg shadow p-3">
+                    <div class="bg-white rounded-lg shadow p-3" onclick="_invToggleNet12m()" style="cursor:pointer;user-select:none;">
                         <p class="text-xs" style="color:${t.sub};">🎯 Líquido vs. IPCA a.a.</p>
-                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;${netRate ? `color:${netRate.real >= 0 ? t.green : t.red} !important;` : ''}">${netRate ? `${fmtPct(netRate.real, 1)}%` : '—'}</p>
+                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;${netVs ? `color:${netVs.real >= 0 ? t.green : t.red} !important;` : ''}">${netVs ? `${fmtPct(netVs.real, 1)}%` : '—'} <span style="font-size:0.7rem;font-weight:500;color:${t.sub} !important;">${net12m ? '12m' : 'histórico'} ⇄</span></p>
                     </div>
                     <div class="bg-white rounded-lg shadow p-3">
                         <p class="text-xs" style="color:${t.sub};">⚖️ Variação net</p>
@@ -260,6 +262,14 @@
             return { months: ms.length, selic: ann(fs), ipca: ann(fi), real: (Math.pow(fs / fi, 12 / ms.length) - 1) * 100 };
         }
 
+        // 'YYYY-MM' n meses antes
+        const _invMonthsBack = (ym, n) => { const [y, m] = ym.split('-').map(Number); const t = y * 12 + (m - 1) - n; return `${Math.floor(t / 12)}-${String(t % 12 + 1).padStart(2, '0')}`; };
+        window._inv.net12m = (() => { try { return localStorage.getItem('inv_net_12m') === '1'; } catch (e) { return false; } })();
+        window._invToggleNet12m = function() {
+            window._inv.net12m = !window._inv.net12m;
+            try { localStorage.setItem('inv_net_12m', window._inv.net12m ? '1' : '0'); } catch (e) {}
+            _invRender();
+        };
         window._inv.selicNow = (() => { try { return localStorage.getItem('inv_selic_now') === '1'; } catch (e) { return false; } })();
         window._invToggleSelicMode = function() {
             window._inv.selicNow = !window._inv.selicNow;
