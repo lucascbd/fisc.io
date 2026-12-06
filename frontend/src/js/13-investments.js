@@ -62,21 +62,21 @@
                     </div>
                     <div class="bg-white rounded-lg shadow p-3">
                         <p class="text-xs" style="color:${t.sub};">📈 Líquido</p>
-                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${t.blue} !important;">${formatBRL(totalNet)}${netRate != null ? ` <span style="font-size:0.75rem;font-weight:500;color:${t.txt} !important;">(${fmtPct(netRate.rate)}% a.a.)</span>` : ''}</p>
+                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${t.blue} !important;">${formatBRL(totalNet)}${netRate != null ? ` <span style="font-size:0.75rem;font-weight:500;color:${t.txt} !important;">(${fmtPct(netRate.rate, 1)}% a.a.)</span>` : ''}</p>
                     </div>
                     <div class="bg-white rounded-lg shadow p-3">
                         <p class="text-xs" style="color:${t.sub};">📊 Selic vs. IPCA a.a.</p>
                         ${real ? `
-                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;color:${real.real >= 0 ? t.green : t.red} !important;">${fmtPct(real.real)}%</p>` : `
+                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;color:${real.real >= 0 ? t.green : t.red} !important;">${fmtPct(real.real, 1)}%</p>` : `
                         <p class="font-bold mt-1" style="font-size:0.95rem;">—</p>`}
                     </div>
                     <div class="bg-white rounded-lg shadow p-3">
                         <p class="text-xs" style="color:${t.sub};">🎯 Líquido vs. IPCA a.a.</p>
-                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;${netRate ? `color:${netRate.real >= 0 ? t.green : t.red} !important;` : ''}">${netRate ? `${fmtPct(netRate.real)}%` : '—'}</p>
+                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;${netRate ? `color:${netRate.real >= 0 ? t.green : t.red} !important;` : ''}">${netRate ? `${fmtPct(netRate.real, 1)}%` : '—'}</p>
                     </div>
                     <div class="bg-white rounded-lg shadow p-3">
                         <p class="text-xs" style="color:${t.sub};">⚖️ Rendimento net</p>
-                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${netFlow ? `color:${netFlow.amount >= 0 ? t.green : t.red} !important;` : ''}">${netFlow ? formatBRL(netFlow.amount) : '—'}${netFlow && netFlow.rate != null ? ` <span style="font-size:0.75rem;font-weight:500;color:${t.txt} !important;">(${fmtPct(netFlow.rate)}% a.a.)</span>` : ''}</p>
+                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${netFlow ? `color:${netFlow.amount >= 0 ? t.green : t.red} !important;` : ''}">${netFlow ? Math.round(netFlow.amount).toLocaleString('pt-BR') : '—'}${netFlow && netFlow.rate != null ? ` <span style="font-size:0.75rem;font-weight:500;color:${t.txt} !important;">(${fmtPct(netFlow.rate, 1)}% a.a.)</span>` : ''}</p>
                     </div>
                     <div class="bg-white rounded-lg shadow p-3">
                         <p class="text-xs" style="color:${t.sub};">🟢 Pode sacar</p>
