@@ -115,10 +115,10 @@
             const key = `${si}:${inst.institution}`;
             const open = window._inv.expanded.has(key);
             const month = window._inv.data.available_month;
-            const line = (left, right, color) => `
+            const line = (left, right) => `
                 <div style="display:flex;justify-content:space-between;gap:8px;margin-top:2px;">
                     <span style="font-size:11px;color:${t.sub};white-space:nowrap;">${left}</span>
-                    <span style="font-size:11px;color:${color};white-space:nowrap;">${right}</span>
+                    <span style="font-size:11px;color:${t.sub};white-space:nowrap;">${right}</span>
                 </div>`;
             const head = `
                 <div onclick="_invToggle('${si}', ${ii})" style="cursor:pointer;">
@@ -129,9 +129,9 @@
                         <span style="color:${t.sub};font-size:12px;transition:transform .2s;transform:rotate(${open ? 90 : 0}deg);">❯</span>
                     </div>
                     ${line(`Aplicado ${_invMoney(inst.applied)}`,
-                           `saque${month ? ` (${_invMonthLong(month)})` : ''} ${_invMoney(inst.available)}`, inst.available >= 0 ? t.green : t.red)}
+                           `saque${month ? ` (${_invMonthLong(month)})` : ''} ${_invMoney(inst.available)}`)}
                     ${line(`rend. líquido ${_invMoney(inst.net_value - inst.applied)}`,
-                           `var. net ${inst.var_net < 0 ? '-' : ''}R$ ${Math.round(Math.abs(inst.var_net)).toLocaleString('pt-BR')}`, inst.var_net >= 0 ? t.green : t.red)}
+                           `var. net ${inst.var_net < 0 ? '-' : ''}R$ ${Math.round(Math.abs(inst.var_net)).toLocaleString('pt-BR')}`)}
                 </div>`;
             return `<div class="bg-white rounded-lg shadow p-4 mb-3">${head}${open ? _invInstitutionDetail(inst, si, ii, t) : ''}</div>`;
         }
