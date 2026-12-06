@@ -76,8 +76,7 @@
                     </div>
                     <div class="bg-white rounded-lg shadow p-3">
                         <p class="text-xs" style="color:${t.sub};">⚖️ Rendimento net</p>
-                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${netFlow ? `color:${netFlow.amount >= 0 ? t.green : t.red} !important;` : ''}">${netFlow ? formatBRL(netFlow.amount) : '—'}</p>
-                        ${netFlow && netFlow.rate != null ? `<p style="font-size:0.75rem;font-weight:500;color:${t.txt};margin-top:1px;">(${fmtPct(netFlow.rate)}% a.a.)</p>` : ''}
+                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${netFlow ? `color:${netFlow.amount >= 0 ? t.green : t.red} !important;` : ''}">${netFlow ? formatBRL(netFlow.amount) : '—'}${netFlow && netFlow.rate != null ? ` <span style="font-size:0.75rem;font-weight:500;color:${t.txt} !important;">(${fmtPct(netFlow.rate)}% a.a.)</span>` : ''}</p>
                     </div>
                     <div class="bg-white rounded-lg shadow p-3">
                         <p class="text-xs" style="color:${t.sub};">🟢 Pode sacar</p>
