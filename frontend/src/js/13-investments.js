@@ -6,6 +6,7 @@
         const _invMoney = v => `${v < 0 ? '-' : ''}R$ ${formatBRL(Math.abs(v))}`;
         const _invDate = iso => iso ? iso.split('-').reverse().join('/') : '';
         const _invMonth = ym => { const [y, m] = ym.split('-'); return `${_INV_MONTHS[+m - 1]}/${y.slice(2)}`; };
+        const _invMonthLong = ym => { const [y, m] = ym.split('-'); return `${_INV_MONTHS[+m - 1].toLowerCase()}/${y}`; };
         const _invToday = () => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-${String(n.getDate()).padStart(2,'0')}`; };
         const _invTheme = () => {
             const dark = document.body.classList.contains('dark-mode');
@@ -84,8 +85,8 @@
                         <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${netFlow ? `color:${netFlow.amount >= 0 ? t.green : t.red} !important;` : ''}">${netFlow ? Math.round(netFlow.amount).toLocaleString('pt-BR') : '—'}${netFlow && netFlow.rate != null ? ` <span style="font-size:0.75rem;font-weight:500;color:${t.txt} !important;">(${fmtPct(netFlow.rate, 1)}% a.a.)</span>` : ''}</p>
                     </div>
                     <div class="bg-white rounded-lg shadow p-3">
-                        <p class="text-xs" style="color:${t.sub};">🟢 Pode sacar</p>
-                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${d.available >= 0 ? t.green : t.red} !important;">${formatBRL(Math.max(0, d.available))}</p>
+                        <p class="text-xs" style="color:${t.sub};">🟢 Pode sacar${d.available_month ? ` (${_invMonthLong(d.available_month)})` : ''}</p>
+                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${d.available >= 0 ? t.green : t.red} !important;">${formatBRL(d.available)}</p>
                     </div>
                 </div>`;
 
@@ -109,7 +110,6 @@
         function _invInstitutionCard(inst, si, ii, t) {
             const key = `${si}:${inst.institution}`;
             const open = window._inv.expanded.has(key);
-            const avail = Math.max(0, inst.available);
             const head = `
                 <div onclick="_invToggle('${si}', ${ii})" style="display:flex;align-items:center;gap:10px;cursor:pointer;">
                     ${_invIcon(inst.institution_icon, 32)}
@@ -119,7 +119,7 @@
                     </div>
                     <div style="text-align:right;flex-shrink:0;">
                         <p class="font-bold" style="color:${t.blue} !important;">${_invMoney(inst.net_value)}</p>
-                        <p class="text-xs" style="color:${inst.available >= 0 ? t.green : t.red};">pode sacar ${_invMoney(avail)}</p>
+                        <p class="text-xs" style="color:${inst.available >= 0 ? t.green : t.red};">pode sacar ${_invMoney(inst.available)}</p>
                     </div>
                     <span style="color:${t.sub};font-size:12px;transition:transform .2s;transform:rotate(${open ? 90 : 0}deg);">❯</span>
                 </div>`;
@@ -136,9 +136,10 @@
                         ${a.notes ? `<p class="text-xs" style="color:${t.sub};">${_invEsc(a.notes)}</p>` : ''}
                     </div>
                     <div style="text-align:right;flex-shrink:0;">
+                        ${a.closed_date ? '' : `
                         <p class="text-sm font-bold" style="color:${t.blue} !important;">${_invMoney(a.net_value)}</p>
                         <p class="text-xs" style="color:${t.sub};">bruto ${_invMoney(a.gross_value)}</p>
-                        <p class="text-xs" style="color:${t.sub};">IR ${_invMoney(a.ir)}${a.iof > 0.005 ? ` · IOF ${_invMoney(a.iof)}` : ''}</p>
+                        <p class="text-xs" style="color:${t.sub};">IR ${_invMoney(a.ir)}${a.iof > 0.005 ? ` · IOF ${_invMoney(a.iof)}` : ''}</p>`}
                         <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:2px;">
                             <button onclick="showInvestmentModal(${a.id})" class="text-sm">✏️</button>
                             <button onclick="deleteInvestment(${a.id})" class="text-sm">🗑️</button>
