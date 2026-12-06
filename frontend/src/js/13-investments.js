@@ -218,8 +218,9 @@
             return { rate: ann(f), real: ann(f / fi) };  // real: (1 + líquido) ÷ (1 + IPCA) − 1
         }
 
-        // Rendimento net (mesma conta da planilha): resgates − aportes + rendimento acima do IPCA, em % dos
-        // aportes, dividido pelos anos entre a primeira e a última aplicação (DAYS360/360).
+        // Rendimento net: resgates − aportes + rendimento acima do IPCA, em % dos aportes, dividido pelos anos
+        // (DAYS360/360) entre a primeira aplicação e o último dia do último mês com IPCA. Aportes e resgates
+        // depois desse corte ficam de fora, como o rendimento dos meses ainda sem IPCA.
         function _invDays360(a, b) {
             const [y1, m1, d1] = a.split('-').map(Number), [y2, m2, d2] = b.split('-').map(Number);
             const s = Math.min(d1, 30), e = d2 === 31 && s === 30 ? 30 : d2;
@@ -227,14 +228,18 @@
         }
 
         function _invNetFlow(d) {
+            if (!d.ipca_last_month) return null;
+            const [cy, cm] = d.ipca_last_month.split('-').map(Number);
+            const cut = `${d.ipca_last_month}-${String(new Date(cy, cm, 0).getDate()).padStart(2, '0')}`;
             const insts = d.sections.flatMap(s => s.institutions);
-            const apps = insts.flatMap(i => i.applications);
+            const apps = insts.flatMap(i => i.applications).filter(a => a.application_date <= cut);
             if (!apps.length) return null;
             const contributions = apps.reduce((s, a) => s + a.amount, 0);
-            const withdrawals = insts.flatMap(i => i.withdrawals).reduce((s, w) => s + w.amount, 0);
+            const withdrawals = insts.flatMap(i => i.withdrawals)
+                .filter(w => w.withdrawal_date <= cut).reduce((s, w) => s + w.amount, 0);
             const above = d.months.reduce((s, m) => s + m.above_inflation, 0);
-            const dates = apps.map(a => a.application_date).sort();
-            const years = _invDays360(dates[0], dates[dates.length - 1]) / 360;
+            const first = apps.map(a => a.application_date).sort()[0];
+            const years = _invDays360(first, cut) / 360;
             const amount = withdrawals - contributions + above;
             return { amount, rate: years > 0 ? amount / contributions / years * 100 : null };
         }
