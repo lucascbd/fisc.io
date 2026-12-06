@@ -218,7 +218,8 @@
             return { rate: ann(f), real: ann(f / fi) };  // real: (1 + líquido) ÷ (1 + IPCA) − 1
         }
 
-        // Rendimento net: resgates − aportes + rendimento acima do IPCA, em % dos aportes, dividido pelos anos
+        // Rendimento net: rendimento acima do IPCA − resgates (0 = sacou exatamente o rendimento real; positivo =
+        // a reserva cresce; negativo = consumiu capital), em % dos aportes, dividido pelos anos
         // (DAYS360/360) entre a primeira aplicação e o último dia do último mês com IPCA. Aportes e resgates
         // depois desse corte ficam de fora, como o rendimento dos meses ainda sem IPCA.
         function _invDays360(a, b) {
@@ -240,7 +241,7 @@
             const above = d.months.reduce((s, m) => s + m.above_inflation, 0);
             const first = apps.map(a => a.application_date).sort()[0];
             const years = _invDays360(first, cut) / 360;
-            const amount = withdrawals - contributions + above;
+            const amount = above - withdrawals;
             return { amount, rate: years > 0 ? amount / contributions / years * 100 : null };
         }
 
