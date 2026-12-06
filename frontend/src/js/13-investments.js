@@ -103,7 +103,7 @@
                     ${sec.institutions.map((inst, ii) => _invInstitutionCard(inst, si, ii, t)).join('')}
                 </div>`).join('');
 
-            el.innerHTML = header + sections + _invMonthlyTable(d, t) + _invIrFootnote(d, t);
+            el.innerHTML = header + sections + _invMonthlyTable(d, t);
         }
 
         function _invInstitutionCard(inst, si, ii, t) {
@@ -173,17 +173,12 @@
                         </div>
                     </div>`).join('')}` : '';
 
-            const suggestion = inst.available > 0.005
-                ? `Você pode resgatar até <b>${_invMoney(inst.available)}</b> sem perder para a inflação.`
-                : `Os rendimentos líquidos ainda não superam a inflação acumulada — nada a sacar sem perder poder de compra.`;
-
             return `
                 <div style="margin-top:12px;">
                     ${apps}
                     ${wds}
-                    <div style="margin-top:12px;padding:10px 12px;border-radius:10px;background:${t.soft};">
-                        <p class="text-xs" style="color:${t.txt};line-height:1.5;">${suggestion}</p>
-                        <button onclick="showInvestmentWithdrawalModal(${si}, ${ii})" style="margin-top:8px;background:transparent;color:${t.blue};border:1px solid ${t.border};border-radius:16px;padding:5px 12px;font-size:12px;font-weight:500;cursor:pointer;">Registrar resgate</button>
+                    <div style="margin-top:12px;">
+                        <button onclick="showInvestmentWithdrawalModal(${si}, ${ii})" style="background:transparent;color:${t.blue};border:1px solid ${t.border};border-radius:16px;padding:5px 12px;font-size:12px;font-weight:500;cursor:pointer;">Registrar resgate</button>
                     </div>
                 </div>`;
         }
@@ -312,7 +307,7 @@
             }).join('');
             return `
                 <div class="bg-white rounded-lg shadow p-4 mb-4">
-                    <h3 class="font-bold mb-2" style="font-size:1rem;">Rendimento mensal × IPCA</h3>
+                    <h3 class="font-bold mb-2" style="font-size:1rem;">Rendimento mensal</h3>
                     <div style="overflow-x:auto;">
                     <table style="width:100%;font-size:12px;border-collapse:collapse;">
                         <thead><tr style="color:${t.sub};font-size:11px;">
@@ -326,18 +321,6 @@
                     </table>
                     </div>
                 </div>`;
-        }
-
-        function _invIrFootnote(d, t) {
-            const byType = {};
-            d.ir_rates.forEach(r => (byType[r.investment_type] ||= []).push(r));
-            return Object.entries(byType).map(([type, rates]) => `
-                <p style="font-size:11px;color:${t.sub};margin:0 4px 16px;">
-                    IR ${_invEsc(type)} (sobre o rendimento): ${rates.map(r => r.max_days == null
-                        ? `acima de ${r.min_days - 1} dias ${fmtPct(r.rate, 1)}%`
-                        : `${r.min_days === 0 ? 'até ' : `${r.min_days}–`}${r.max_days} dias ${fmtPct(r.rate, 1)}%`).join(' · ')}.
-                    Valores líquidos consideram o IR (e o IOF, nos primeiros 29 dias) de um resgate total hoje. Selic diária usada como proxy do CDI.
-                </p>`).join('');
         }
 
         function _invOpenModal(icon, title, body) {
