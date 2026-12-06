@@ -331,7 +331,7 @@
             const label = txt => `<label style="font-size:0.82rem;color:${t.sub};display:block;margin-bottom:5px;">${txt}</label>`;
             const icon = a?.institution_icon || '';
 
-            _invOpenModal('💹', a ? 'Editar aplicação' : 'Nova aplicação', `
+            _invOpenModal('🪙', a ? 'Editar aplicação' : 'Nova aplicação', `
                 <form onsubmit="saveInvestment(event, ${id || 'null'})" style="display:flex;flex-direction:column;gap:16px;">
                     <div>
                         ${label('Tipo de investimento')}
