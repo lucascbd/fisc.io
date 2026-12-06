@@ -61,17 +61,21 @@
                     </div>
                     <div class="bg-white rounded-lg shadow p-3">
                         <p class="text-xs" style="color:${t.sub};">📈 Líquido</p>
-                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${t.blue} !important;">${formatBRL(totalNet)}${netRate != null ? ` <span style="font-size:0.75rem;font-weight:500;color:${t.txt} !important;">(${fmtPct(netRate)}% a.a.)</span>` : ''}</p>
-                    </div>
-                    <div class="bg-white rounded-lg shadow p-3">
-                        <p class="text-xs" style="color:${t.sub};">🟢 Pode sacar</p>
-                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${d.available >= 0 ? t.green : t.red} !important;">${formatBRL(Math.max(0, d.available))}</p>
+                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${t.blue} !important;">${formatBRL(totalNet)}${netRate != null ? ` <span style="font-size:0.75rem;font-weight:500;color:${t.txt} !important;">(${fmtPct(netRate.rate)}% a.a.)</span>` : ''}</p>
                     </div>
                     <div class="bg-white rounded-lg shadow p-3">
                         <p class="text-xs" style="color:${t.sub};">📊 Selic vs. IPCA a.a.</p>
                         ${real ? `
                         <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;color:${real.real >= 0 ? t.green : t.red} !important;">${fmtPct(real.real)}%</p>` : `
                         <p class="font-bold mt-1" style="font-size:0.95rem;">—</p>`}
+                    </div>
+                    <div class="bg-white rounded-lg shadow p-3">
+                        <p class="text-xs" style="color:${t.sub};">🎯 Líquido vs. IPCA a.a.</p>
+                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;${netRate ? `color:${netRate.real >= 0 ? t.green : t.red} !important;` : ''}">${netRate ? `${fmtPct(netRate.real)}%` : '—'}</p>
+                    </div>
+                    <div class="bg-white rounded-lg shadow p-3" style="grid-column:1 / -1;">
+                        <p class="text-xs" style="color:${t.sub};">🟢 Pode sacar</p>
+                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${d.available >= 0 ? t.green : t.red} !important;">${formatBRL(Math.max(0, d.available))}</p>
                     </div>
                 </div>`;
 
@@ -203,7 +207,9 @@
             const ms = months.filter(m => m.avg_capital > 0.5);
             if (!ms.length) return null;
             const f = ms.reduce((x, m) => x * (1 + m.net_yield / m.avg_capital), 1);
-            return (Math.pow(f, 12 / ms.length) - 1) * 100;
+            const fi = ms.reduce((x, m) => x * (1 + m.ipca / 100), 1);
+            const ann = x => (Math.pow(x, 12 / ms.length) - 1) * 100;
+            return { rate: ann(f), real: ann(f / fi) };  // real: (1 + líquido) ÷ (1 + IPCA) − 1
         }
 
         function _invRealReturn(months) {
