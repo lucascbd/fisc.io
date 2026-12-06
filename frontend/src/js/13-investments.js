@@ -42,6 +42,7 @@
             const el = document.getElementById('investmentsContent');
             const totalApplied = d.sections.reduce((s, x) => s + x.applied, 0);
             const totalNet = d.sections.reduce((s, x) => s + x.net_value, 0);
+            const real = _invRealReturn(_invActiveMonths(d));
 
             const selicInfo = d.selic_last_date
                 ? `Selic ${fmtPct(d.selic_last_annual)}% a.a. · dados até ${_invDate(d.selic_last_date)}`
@@ -52,7 +53,7 @@
                     <p class="text-xs" style="color:${t.sub};">${selicInfo}</p>
                     <button onclick="showInvestmentModal()" style="background:#1a73e8;color:#fff;border:none;border-radius:16px;padding:7px 14px;font-size:13px;font-weight:500;cursor:pointer;flex-shrink:0;">+ Aplicação</button>
                 </div>
-                <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:16px;">
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px;">
                     <div class="bg-white rounded-lg shadow p-3">
                         <p class="text-xs" style="color:${t.sub};">💵 Aplicado</p>
                         <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${formatBRL(totalApplied)}</p>
@@ -64,6 +65,13 @@
                     <div class="bg-white rounded-lg shadow p-3">
                         <p class="text-xs" style="color:${t.sub};">🟢 Pode sacar</p>
                         <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${d.available >= 0 ? t.green : t.red} !important;">${formatBRL(Math.max(0, d.available))}</p>
+                    </div>
+                    <div class="bg-white rounded-lg shadow p-3">
+                        <p class="text-xs" style="color:${t.sub};">📊 Rendimento real a.a.</p>
+                        ${real ? `
+                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;color:${real.real >= 0 ? t.green : t.red} !important;">${fmtPct(real.real)}%</p>
+                        <p style="font-size:10px;color:${t.sub};margin-top:2px;">Selic ${fmtPct(real.selic)}% − IPCA ${fmtPct(real.ipca)}% · ${real.months} ${real.months === 1 ? 'mês' : 'meses'}</p>` : `
+                        <p class="font-bold mt-1" style="font-size:0.95rem;">—</p>`}
                     </div>
                 </div>`;
 
@@ -185,30 +193,62 @@
             _invRender();
         };
 
+        // Meses com dinheiro aplicado (sem aplicação não há rendimento nem correção a mostrar).
+        const _invActiveMonths = d => d.months.filter(m =>
+            Math.abs(m.net_yield) >= 0.005 || m.contributions > 0 || m.gross_value >= 1);
+
+        // Selic e IPCA compostos no período, anualizados (base 12 meses), e o ganho real entre eles.
+        function _invRealReturn(months) {
+            const ms = months.filter(m => m.selic != null);
+            if (!ms.length) return null;
+            const fs = ms.reduce((f, m) => f * (1 + m.selic / 100), 1);
+            const fi = ms.reduce((f, m) => f * (1 + m.ipca / 100), 1);
+            const ann = f => (Math.pow(f, 12 / ms.length) - 1) * 100;
+            return { months: ms.length, selic: ann(fs), ipca: ann(fi), real: (Math.pow(fs / fi, 12 / ms.length) - 1) * 100 };
+        }
+
+        window._invToggleYear = function(y) {
+            const open = window._inv.yearsOpen;
+            open.has(y) ? open.delete(y) : open.add(y);
+            _invRender();
+        };
+
         function _invMonthlyTable(d, t) {
-            if (!d.months.length) return '';
-            const rows = [...d.months].reverse().map(m => `
-                <tr style="border-top:1px solid ${t.border};">
-                    <td style="padding:8px 4px;white-space:nowrap;">
-                        <span class="font-medium">${_invMonth(m.month)}</span>
-                    </td>
-                    <td style="padding:8px 4px;text-align:right;white-space:nowrap;">
-                        ${_invMoney(m.net_yield)}
-                    </td>
-                    <td style="padding:8px 4px;text-align:right;white-space:nowrap;">
-                        ${m.selic != null ? `${fmtPct(m.selic)}%` : '—'}
-                    </td>
-                    <td style="padding:8px 4px;text-align:right;white-space:nowrap;">
-                        ${fmtPct(m.ipca)}%
-                    </td>
-                    <td style="padding:8px 4px;text-align:right;white-space:nowrap;font-weight:600;color:${m.above_inflation >= 0 ? t.green : t.red};">
-                        ${_invMoney(m.above_inflation)}
-                    </td>
-                </tr>`).join('');
+            const months = _invActiveMonths(d);
+            if (!months.length) return '';
+            const years = [...new Set(months.map(m => m.month.slice(0, 4)))].sort().reverse();
+            window._inv.yearsOpen ||= new Set([years[0]]);
+            const cell = 'padding:8px 4px;text-align:right;white-space:nowrap;';
+            const pct = v => v != null ? `${fmtPct(v)}%` : '—';
+            const money = (v, bold) => `<td style="${cell}${bold ? 'font-weight:600;' : ''}color:${v >= 0 ? t.green : t.red};">${_invMoney(v)}</td>`;
+            const body = years.map(y => {
+                const ms = months.filter(m => m.month.startsWith(y)).reverse();
+                const open = window._inv.yearsOpen.has(y);
+                const sum = f => ms.reduce((s, m) => s + m[f], 0);
+                const acc = f => ms.some(m => m[f] == null) ? null : (ms.reduce((x, m) => x * (1 + m[f] / 100), 1) - 1) * 100;
+                const head = `
+                    <tr onclick="_invToggleYear('${y}')" style="border-top:1px solid ${t.border};cursor:pointer;background:${t.soft};">
+                        <td style="padding:8px 4px;white-space:nowrap;font-weight:700;">
+                            <span style="display:inline-block;font-size:10px;color:${t.sub};transition:transform .2s;transform:rotate(${open ? 90 : 0}deg);">❯</span> ${y}
+                        </td>
+                        <td style="${cell}font-weight:600;">${_invMoney(sum('net_yield'))}</td>
+                        <td style="${cell}font-weight:600;">${pct(acc('selic'))}</td>
+                        <td style="${cell}font-weight:600;">${pct(acc('ipca'))}</td>
+                        ${money(sum('above_inflation'), true)}
+                    </tr>`;
+                const rows = !open ? '' : ms.map(m => `
+                    <tr style="border-top:1px solid ${t.border};">
+                        <td style="padding:8px 4px 8px 18px;white-space:nowrap;">${_invMonth(m.month)}</td>
+                        <td style="${cell}">${_invMoney(m.net_yield)}</td>
+                        <td style="${cell}">${pct(m.selic)}</td>
+                        <td style="${cell}">${pct(m.ipca)}</td>
+                        ${money(m.above_inflation, false)}
+                    </tr>`).join('');
+                return head + rows;
+            }).join('');
             return `
                 <div class="bg-white rounded-lg shadow p-4 mb-4">
-                    <h3 class="font-bold mb-1" style="font-size:1rem;">Rendimento mensal × IPCA</h3>
-                    <p class="text-xs mb-2" style="color:${t.sub};">Rendimento líquido de IR menos a correção do capital pelo IPCA do mês, proporcional aos dias em que o dinheiro ficou aplicado. O excedente que não for sacado acumula no "Pode sacar". Só entram meses com IPCA divulgado${d.ipca_last_month ? ` (último: ${_invMonth(d.ipca_last_month)})` : ''}; o rendimento dos meses seguintes passa a contar quando o índice sair.</p>
+                    <h3 class="font-bold mb-2" style="font-size:1rem;">Rendimento mensal × IPCA</h3>
                     <div style="overflow-x:auto;">
                     <table style="width:100%;font-size:12px;border-collapse:collapse;">
                         <thead><tr style="color:${t.sub};font-size:11px;">
@@ -218,7 +258,7 @@
                             <th style="text-align:right;padding:4px;font-weight:500;">IPCA</th>
                             <th style="text-align:right;padding:4px;font-weight:500;">Acima do IPCA</th>
                         </tr></thead>
-                        <tbody>${rows}</tbody>
+                        <tbody>${body}</tbody>
                     </table>
                     </div>
                 </div>`;
