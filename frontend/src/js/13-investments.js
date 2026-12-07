@@ -297,6 +297,10 @@
             const cell = 'padding:8px 4px;text-align:right;white-space:nowrap;';
             const pct = v => v != null ? `${fmtPct(v)}%` : '—';
             const money = (v, bold) => `<td style="${cell}${bold ? 'font-weight:600;' : ''}color:${v >= 0 ? t.green : t.red};">${_invMoney(v)}</td>`;
+            // Rendimento líquido real do mês: (1 + líquido ÷ capital médio) ÷ (1 + IPCA) − 1
+            const realF = m => m.ipca == null || !(m.avg_capital > 0.5) ? null : (1 + m.net_yield / m.avg_capital) / (1 + m.ipca / 100);
+            const realPct = (v, bold) => v == null ? `<td style="${cell}">—</td>`
+                : `<td style="${cell}${bold ? 'font-weight:600;' : ''}color:${v >= 0 ? t.green : t.red};">${fmtPct(v)}%</td>`;
             const body = years.map(y => {
                 const ms = months.filter(m => m.month.startsWith(y)).reverse();
                 const open = window._inv.yearsOpen.has(y);
@@ -311,6 +315,7 @@
                         <td style="${cell}font-weight:600;">${pct(acc('selic'))}</td>
                         <td style="${cell}font-weight:600;">${pct(acc('ipca'))}</td>
                         ${money(sum('above_inflation'), true)}
+                        ${realPct(ms.some(m => realF(m) == null) ? null : (ms.reduce((x, m) => x * realF(m), 1) - 1) * 100, true)}
                     </tr>`;
                 const rows = !open ? '' : ms.map(m => `
                     <tr style="border-top:1px solid ${t.border};">
@@ -319,6 +324,7 @@
                         <td style="${cell}">${pct(m.selic)}</td>
                         <td style="${cell}">${pct(m.ipca)}</td>
                         ${money(m.above_inflation, false)}
+                        ${realPct(realF(m) == null ? null : (realF(m) - 1) * 100, false)}
                     </tr>`).join('');
                 return head + rows;
             }).join('');
@@ -333,6 +339,7 @@
                             <th style="text-align:right;padding:4px;font-weight:500;">Selic</th>
                             <th style="text-align:right;padding:4px;font-weight:500;">IPCA</th>
                             <th style="text-align:right;padding:4px;font-weight:500;">Acima do IPCA</th>
+                            <th style="text-align:right;padding:4px;font-weight:500;">Líq. real</th>
                         </tr></thead>
                         <tbody>${body}</tbody>
                     </table>
