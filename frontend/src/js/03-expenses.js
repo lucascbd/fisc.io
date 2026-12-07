@@ -265,11 +265,42 @@
         }
 
 
-        window.showIncomeModal = async function showIncomeModal(incomeId = null) {
+        // Modal de formulário no padrão do modal de Despesas: header azul,
+        // corpo rolável e rodapé fixo com Cancelar / Salvar.
+        window.openFormModal = function openFormModal({ icon, title, onsubmit, body, submitLabel = 'Salvar' }) {
             const _savedScrollY = window.scrollY;
             document.body.classList.add('modal-open');
             document.body.style.top = `-${_savedScrollY}px`;
+            document.getElementById('modalContainer').innerHTML = `
+            <div class="modal-overlay fixed inset-0 flex items-center justify-center z-50" style="background: rgba(0,0,0,0.32); backdrop-filter: blur(4px); padding: 2rem 1rem;">
+              <div class="modal-content bg-white w-full max-w-lg overflow-hidden flex flex-col" style="border-radius: 28px; box-shadow: 0 4px 8px 3px rgba(60,64,67,0.15), 0 1px 3px rgba(60,64,67,0.3); max-height: calc(100vh - 4rem); max-height: calc(100dvh - 4rem);">
+                <div style="background: #e8f0fe; padding: 1.25rem 1.5rem; border-radius: 28px 28px 0 0; flex-shrink: 0;">
+                  <div class="flex justify-between items-center" style="display:flex;justify-content:space-between;align-items:center;">
+                    <div class="flex items-center gap-3" style="display:flex;align-items:center;gap:12px;">
+                      <div style="width: 40px; height: 40px; background: #d2e3fc; border-radius: 50%; display: flex; align-items: center; justify-content: center;">
+                        <span style="font-size: 1.1rem;">${icon}</span>
+                      </div>
+                      <h2 style="font-size: 1.25rem; font-weight: 500; color: #202124; margin: 0;">${title}</h2>
+                    </div>
+                    <button type="button" onclick="closeModal()" style="width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: transparent; border: none; cursor: pointer;">
+                      <span style="font-size: 1.5rem; color: #5f6368;">✕</span>
+                    </button>
+                  </div>
+                </div>
+                <form onsubmit="${onsubmit}" class="flex flex-col" style="display:flex; flex-direction:column; flex: 1; overflow: hidden;">
+                  <div class="p-5" style="padding: 1.25rem; display:flex; flex-direction:column; gap:16px; overflow-y: auto; flex: 1; scrollbar-width: thin; scrollbar-color: #dadce0 transparent;">
+                    ${body}
+                  </div>
+                  <div class="p-4 flex gap-3" style="padding: 1rem; display:flex; gap:12px; border-top: 1px solid #dadce0; flex-shrink: 0;">
+                    <button type="button" onclick="closeModal()" class="flex-1 py-3" style="flex:1; padding: 0.75rem 0; background: #f1f3f4; color: #1a73e8; font-weight: 500; border-radius: 20px; border: none; cursor: pointer;">Cancelar</button>
+                    <button type="submit" class="flex-1 py-3" style="flex:1; padding: 0.75rem 0; background: #1a73e8; color: white; font-weight: 500; border-radius: 20px; border: none; cursor: pointer;">${submitLabel}</button>
+                  </div>
+                </form>
+              </div>
+            </div>`;
+        };
 
+        window.showIncomeModal = async function showIncomeModal(incomeId = null) {
             const isDark = document.body.classList.contains('dark-mode');
             const txt    = isDark ? '#e8eaed' : '#202124';
             const sub    = isDark ? '#9aa0a6' : '#5f6368';
@@ -286,22 +317,11 @@
             const today = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
             const inputStyle = `width:100%;padding:10px 14px;border:1px solid ${border};border-radius:10px;font-size:0.95rem;background:${inputBg};color:${txt};box-sizing:border-box;`;
 
-            document.getElementById('modalContainer').innerHTML = `
-            <div id="incomeModalOverlay" class="modal-overlay fixed inset-0 flex items-center justify-center z-50" style="background:rgba(0,0,0,0.32);backdrop-filter:blur(4px);padding:2rem 1rem;">
-              <div class="modal-content bg-white w-full max-w-lg overflow-hidden flex flex-col" style="border-radius:28px;box-shadow:0 4px 8px 3px rgba(60,64,67,0.15),0 1px 3px rgba(60,64,67,0.3);max-height:calc(100vh - 4rem);max-height:calc(100dvh - 4rem);">
-                <div style="background:#e8f0fe;padding:1.25rem 1.5rem;border-radius:28px 28px 0 0;flex-shrink:0;">
-                  <div style="display:flex;justify-content:space-between;align-items:center;">
-                    <div style="display:flex;align-items:center;gap:12px;">
-                      <div style="width:40px;height:40px;background:#d2e3fc;border-radius:50%;display:flex;align-items:center;justify-content:center;">
-                        <span style="font-size:1.2rem;">💰</span>
-                      </div>
-                      <h2 style="font-size:1.1rem;font-weight:500;color:#202124;margin:0;">${inc ? 'Editar receita' : 'Adicionar receita'}</h2>
-                    </div>
-                    <button onclick="closeModal()" style="width:36px;height:36px;border-radius:50%;background:rgba(0,0,0,0.08);border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:1.1rem;color:#5f6368;">✕</button>
-                  </div>
-                </div>
-                <div style="flex:1;overflow-y:auto;padding:1.5rem;">
-                  <form onsubmit="saveIncome(event,${incomeId||'null'})" style="display:flex;flex-direction:column;gap:16px;">
+            openFormModal({
+                icon: '💰',
+                title: inc ? 'Editar receita' : 'Adicionar receita',
+                onsubmit: `saveIncome(event,${incomeId||'null'})`,
+                body: `
                     <div>
                       <label style="font-size:0.82rem;color:${sub};display:block;margin-bottom:5px;">Data</label>
                       <input type="date" id="inc_date" value="${inc?.income_date || today}" required style="${inputStyle}">
@@ -317,14 +337,8 @@
                     <div>
                       <label style="font-size:0.82rem;color:${sub};display:block;margin-bottom:5px;">Notas (opcional)</label>
                       <textarea id="inc_notes" placeholder="Observações..." rows="2" style="${inputStyle};resize:vertical;">${inc?.notes || ''}</textarea>
-                    </div>
-                    <button type="submit" style="width:100%;padding:13px;border:none;border-radius:10px;background:#1a73e8;color:#fff;font-size:0.95rem;font-weight:600;cursor:pointer;margin-top:4px;">
-                      ${inc ? 'Salvar alterações' : 'Adicionar receita'}
-                    </button>
-                  </form>
-                </div>
-              </div>
-            </div>`;
+                    </div>`,
+            });
         }
 
         window.saveIncome = async function saveIncome(event, incomeId) {

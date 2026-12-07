@@ -340,29 +340,6 @@
                 </div>`;
         }
 
-        function _invOpenModal(icon, title, body) {
-            const _savedScrollY = window.scrollY;
-            document.body.classList.add('modal-open');
-            document.body.style.top = `-${_savedScrollY}px`;
-            document.getElementById('modalContainer').innerHTML = `
-            <div class="modal-overlay fixed inset-0 flex items-center justify-center z-50" style="background:rgba(0,0,0,0.32);backdrop-filter:blur(4px);padding:2rem 1rem;">
-              <div class="modal-content bg-white w-full max-w-lg overflow-hidden flex flex-col" style="border-radius:28px;box-shadow:0 4px 8px 3px rgba(60,64,67,0.15),0 1px 3px rgba(60,64,67,0.3);max-height:calc(100vh - 4rem);max-height:calc(100dvh - 4rem);">
-                <div style="background:#e8f0fe;padding:1.25rem 1.5rem;border-radius:28px 28px 0 0;flex-shrink:0;">
-                  <div style="display:flex;justify-content:space-between;align-items:center;">
-                    <div style="display:flex;align-items:center;gap:12px;">
-                      <div style="width:40px;height:40px;background:#d2e3fc;border-radius:50%;display:flex;align-items:center;justify-content:center;">
-                        <span style="font-size:1.2rem;">${icon}</span>
-                      </div>
-                      <h2 style="font-size:1.1rem;font-weight:500;color:#202124;margin:0;">${title}</h2>
-                    </div>
-                    <button onclick="closeModal()" style="width:36px;height:36px;border-radius:50%;background:rgba(0,0,0,0.08);border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:1.1rem;color:#5f6368;">✕</button>
-                  </div>
-                </div>
-                <div style="flex:1;overflow-y:auto;padding:1.5rem;">${body}</div>
-              </div>
-            </div>`;
-        }
-
         function _invFindApp(id) {
             for (const sec of window._inv.data?.sections || [])
                 for (const inst of sec.institutions) {
@@ -381,8 +358,7 @@
             const label = txt => `<label style="font-size:0.82rem;color:${t.sub};display:block;margin-bottom:5px;">${txt}</label>`;
             const icon = a?.institution_icon || '';
 
-            _invOpenModal('🪙', a ? 'Editar aplicação' : 'Nova aplicação', `
-                <form onsubmit="saveInvestment(event, ${id || 'null'})" style="display:flex;flex-direction:column;gap:16px;">
+            openFormModal({ icon: '🪙', title: a ? 'Editar aplicação' : 'Nova aplicação', onsubmit: `saveInvestment(event, ${id || 'null'})`, body: `
                     <div>
                         ${label('Tipo de investimento')}
                         <select id="inv_type" style="${inputStyle}">
@@ -423,11 +399,7 @@
                         ${label('Notas (opcional)')}
                         <textarea id="inv_notes" rows="2" placeholder="Ex: vencimento, liquidez..." style="${inputStyle};resize:vertical;">${_invEsc(a?.notes || '')}</textarea>
                     </div>
-                    <div id="inv_error" class="hidden" style="color:#d93025;font-size:0.85rem;"></div>
-                    <button type="submit" style="width:100%;padding:13px;border:none;border-radius:10px;background:#1a73e8;color:#fff;font-size:0.95rem;font-weight:600;cursor:pointer;">
-                        ${a ? 'Salvar alterações' : 'Adicionar aplicação'}
-                    </button>
-                </form>`);
+                    <div id="inv_error" class="hidden" style="color:#d93025;font-size:0.85rem;"></div>` });
         };
 
         window._invSetIcon = function(path) {
@@ -505,8 +477,7 @@
             const label = txt => `<label style="font-size:0.82rem;color:${t.sub};display:block;margin-bottom:5px;">${txt}</label>`;
             const suggested = inst.available > 0.005 ? inst.available.toFixed(2) : '';
 
-            _invOpenModal('🏧', w ? 'Editar resgate' : 'Registrar resgate', `
-                <form onsubmit="saveInvestmentWithdrawal(event)" style="display:flex;flex-direction:column;gap:16px;">
+            openFormModal({ icon: '🏧', title: w ? 'Editar resgate' : 'Registrar resgate', onsubmit: 'saveInvestmentWithdrawal(event)', body: `
                     <div style="display:flex;align-items:center;gap:10px;">
                         ${_invIcon(inst.institution_icon, 30)}
                         <div>
@@ -523,9 +494,7 @@
                         ${label('Data do resgate')}
                         <input type="date" id="invw_date" value="${w?.withdrawal_date || _invToday()}" max="${_invToday()}" required style="${inputStyle}">
                     </div>
-                    <div id="invw_error" class="hidden" style="color:#d93025;font-size:0.85rem;"></div>
-                    <button type="submit" style="width:100%;padding:13px;border:none;border-radius:10px;background:#1a73e8;color:#fff;font-size:0.95rem;font-weight:600;cursor:pointer;">${w ? 'Salvar alterações' : 'Registrar resgate'}</button>
-                </form>`);
+                    <div id="invw_error" class="hidden" style="color:#d93025;font-size:0.85rem;"></div>` });
         };
 
         window.saveInvestmentWithdrawal = async function(event) {
