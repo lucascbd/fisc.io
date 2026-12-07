@@ -120,7 +120,7 @@
                 </div>`;
             const head = `
                 <div onclick="_invToggle('${si}', ${ii})" style="cursor:pointer;">
-                    <div style="display:flex;align-items:center;gap:10px;">
+                    <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">
                         ${_invIcon(inst.institution_icon, 32)}
                         <p class="font-bold" style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_invEsc(inst.institution)}</p>
                         <p class="font-bold" style="color:${t.blue} !important;white-space:nowrap;">${_invMoney(inst.net_value)}</p>
