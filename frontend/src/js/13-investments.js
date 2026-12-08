@@ -127,6 +127,7 @@
                     <span style="font-size:11px;color:${t.sub};white-space:nowrap;">${left}</span>
                     <span style="font-size:11px;color:${t.sub};white-space:nowrap;">${right}</span>
                 </div>`;
+            const signed = (v, txt) => `<span style="color:${v >= 0 ? t.green : t.red} !important;">${txt}</span>`;
             const head = `
                 <div onclick="_invToggle('${si}', ${ii})" style="cursor:pointer;">
                     <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">
@@ -137,32 +138,34 @@
                     </div>
                     ${line(`Aplicado ${_invMoney(inst.applied)}`,
                            `Saque${month ? ` (${_invMonthLong(month)})` : ''} ${_invMoney(inst.available)}`)}
-                    ${line(`Rend. líquido ${_invMoney(inst.net_value - inst.applied)}`,
-                           `Ganho líq. real ${inst.var_net < 0 ? '-' : ''}R$ ${Math.round(Math.abs(inst.var_net)).toLocaleString('pt-BR')}`)}
+                    ${line(`Rend. líquido ${signed(inst.net_value - inst.applied, _invMoney(inst.net_value - inst.applied))}`,
+                           `Ganho líq. real ${signed(inst.var_net, `${inst.var_net < 0 ? '-' : ''}R$ ${Math.round(Math.abs(inst.var_net)).toLocaleString('pt-BR')}`)}`)}
                 </div>`;
             return `<div class="bg-white rounded-lg shadow p-4 mb-3">${head}${open ? _invInstitutionDetail(inst, si, ii, t) : ''}</div>`;
         }
 
         function _invInstitutionDetail(inst, si, ii, t) {
+            // accent1: o cinza das linhas do card da instituição, usado só nos valores (o resto mantém a cor do texto)
+            const ac = v => `<span style="color:${t.sub} !important;">${v}</span>`;
             const row = a => {
                 const amountColor = a.matured_date ? t.txt : a.closed_date ? t.red : t.green;
-                const status = a.matured_date ? `Venceu em ${_invDate(a.matured_date)}`
-                    : a.closed_date ? `Totalmente resgatada em ${_invDate(a.closed_date)}`
-                    : [a.redeemed_pct > 0.01 ? `${fmtPct(a.redeemed_pct, 1)}% resgatado` : '',
-                       a.maturity_date ? `vence em ${_invDate(a.maturity_date)}` : ''].filter(Boolean).join(' · ');
+                const status = a.matured_date ? `Venceu em ${ac(_invDate(a.matured_date))}`
+                    : a.closed_date ? `Totalmente resgatada em ${ac(_invDate(a.closed_date))}`
+                    : [a.redeemed_pct > 0.01 ? `${ac(`${fmtPct(a.redeemed_pct, 1)}%`)} resgatado` : '',
+                       a.maturity_date ? `vence em ${ac(_invDate(a.maturity_date))}` : ''].filter(Boolean).join(' · ');
                 const right = a.matured_date ? `
                         <p class="text-sm font-bold" style="color:${t.blue} !important;">${_invMoney(a.matured_net)}</p>
-                        <p class="text-xs" style="color:${t.sub};">bruto ${_invMoney(a.matured_gross)}</p>
-                        <p class="text-xs" style="color:${t.sub};">IR ${_invMoney(a.matured_ir)}${a.matured_iof > 0.005 ? ` · IOF ${_invMoney(a.matured_iof)}` : ''}</p>`
+                        <p class="text-xs" style="color:${t.sub};">bruto ${ac(_invMoney(a.matured_gross))}</p>
+                        <p class="text-xs" style="color:${t.sub};">IR ${ac(_invMoney(a.matured_ir))}${a.matured_iof > 0.005 ? ` · IOF ${ac(_invMoney(a.matured_iof))}` : ''}</p>`
                     : a.closed_date ? '' : `
                         <p class="text-sm font-bold" style="color:${t.blue} !important;">${_invMoney(a.net_value)}</p>
-                        <p class="text-xs" style="color:${t.sub};">bruto ${_invMoney(a.gross_value)}</p>
-                        <p class="text-xs" style="color:${t.sub};">IR ${_invMoney(a.ir)}${a.iof > 0.005 ? ` · IOF ${_invMoney(a.iof)}` : ''}</p>`;
+                        <p class="text-xs" style="color:${t.sub};">bruto ${ac(_invMoney(a.gross_value))}</p>
+                        <p class="text-xs" style="color:${t.sub};">IR ${ac(_invMoney(a.ir))}${a.iof > 0.005 ? ` · IOF ${ac(_invMoney(a.iof))}` : ''}</p>`;
                 return `
                 <div style="display:flex;justify-content:space-between;gap:8px;padding:10px 0;border-top:1px solid ${t.border};">
                     <div style="min-width:0;">
                         <p class="text-sm font-medium">${_invDate(a.application_date)} · <span style="color:${amountColor} !important;">${_invMoney(a.amount)}</span></p>
-                        <p class="text-xs" style="color:${t.sub};">${fmtPct(a.cdi_pct, a.cdi_pct % 1 ? 2 : 0)}% do CDI · ${a.days} dia${a.days === 1 ? '' : 's'} · IR ${fmtPct(a.ir_rate, 1)}%</p>
+                        <p class="text-xs" style="color:${t.sub};">${ac(`${fmtPct(a.cdi_pct, a.cdi_pct % 1 ? 2 : 0)}%`)} do CDI · ${ac(a.days)} dia${a.days === 1 ? '' : 's'} · IR ${ac(`${fmtPct(a.ir_rate, 1)}%`)}</p>
                         ${status ? `<p class="text-xs" style="color:${t.sub};">${status}</p>` : ''}
                         ${a.notes ? `<p class="text-xs" style="color:${t.sub};">${_invEsc(a.notes)}</p>` : ''}
                     </div>
@@ -198,7 +201,7 @@
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid ${t.border};">
                         <div>
                             <p class="text-sm">${_invDate(w.withdrawal_date)} · <span style="color:${t.red} !important;">${_invMoney(w.amount)}</span></p>
-                            <p class="text-xs" style="color:${t.sub};">bruto ${_invMoney(w.gross)} · IR ${_invMoney(w.ir)}${w.iof > 0.005 ? ` · IOF ${_invMoney(w.iof)}` : ''}</p>
+                            <p class="text-xs" style="color:${t.sub};">bruto ${ac(_invMoney(w.gross))} · IR ${ac(_invMoney(w.ir))}${w.iof > 0.005 ? ` · IOF ${ac(_invMoney(w.iof))}` : ''}</p>
                         </div>
                         <div style="display:flex;gap:10px;flex-shrink:0;">
                             <button onclick="showInvestmentWithdrawalModal(${si}, ${ii}, ${w.id})" class="text-sm">✏️</button>
