@@ -338,8 +338,8 @@
                             <th style="text-align:right;padding:4px;font-weight:500;">Rend. líquido</th>
                             <th style="text-align:right;padding:4px;font-weight:500;">Selic</th>
                             <th style="text-align:right;padding:4px;font-weight:500;">IPCA</th>
-                            <th style="text-align:right;padding:4px;font-weight:500;">Acima do IPCA</th>
                             <th style="text-align:right;padding:4px;font-weight:500;">Rend. líq. real</th>
+                            <th style="text-align:right;padding:4px;font-weight:500;">(%)</th>
                         </tr></thead>
                         <tbody>${body}</tbody>
                     </table>
