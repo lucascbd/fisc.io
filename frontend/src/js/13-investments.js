@@ -1,5 +1,5 @@
         // ── Investimentos ─────────────────────────────────────────────────────
-        window._inv = window._inv || { data: null, expanded: new Set(), redeemedOpen: new Set(), withdrawalsOpen: new Set() };
+        window._inv = window._inv || { data: null, expanded: new Set(), redeemedOpen: new Set(), maturedOpen: new Set(), withdrawalsOpen: new Set() };
 
         const _INV_MONTHS = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
         const _invEsc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -135,34 +135,49 @@
         }
 
         function _invInstitutionDetail(inst, si, ii, t) {
-            const row = a => `
+            const row = a => {
+                const amountColor = a.matured_date ? t.txt : a.closed_date ? t.red : t.green;
+                const status = a.matured_date ? `Venceu em ${_invDate(a.matured_date)}`
+                    : a.closed_date ? `Totalmente resgatada em ${_invDate(a.closed_date)}`
+                    : [a.redeemed_pct > 0.01 ? `${fmtPct(a.redeemed_pct, 1)}% resgatado` : '',
+                       a.maturity_date ? `vence em ${_invDate(a.maturity_date)}` : ''].filter(Boolean).join(' · ');
+                const right = a.matured_date ? `
+                        <p class="text-sm font-bold" style="color:${t.blue} !important;">${_invMoney(a.matured_net)}</p>
+                        <p class="text-xs" style="color:${t.sub};">bruto ${_invMoney(a.matured_gross)}</p>
+                        <p class="text-xs" style="color:${t.sub};">IR ${_invMoney(a.matured_ir)}${a.matured_iof > 0.005 ? ` · IOF ${_invMoney(a.matured_iof)}` : ''}</p>`
+                    : a.closed_date ? '' : `
+                        <p class="text-sm font-bold" style="color:${t.blue} !important;">${_invMoney(a.net_value)}</p>
+                        <p class="text-xs" style="color:${t.sub};">bruto ${_invMoney(a.gross_value)}</p>
+                        <p class="text-xs" style="color:${t.sub};">IR ${_invMoney(a.ir)}${a.iof > 0.005 ? ` · IOF ${_invMoney(a.iof)}` : ''}</p>`;
+                return `
                 <div style="display:flex;justify-content:space-between;gap:8px;padding:10px 0;border-top:1px solid ${t.border};">
                     <div style="min-width:0;">
-                        <p class="text-sm font-medium">${_invDate(a.application_date)} · <span style="color:${a.closed_date ? t.red : t.green} !important;">${_invMoney(a.amount)}</span></p>
+                        <p class="text-sm font-medium">${_invDate(a.application_date)} · <span style="color:${amountColor} !important;">${_invMoney(a.amount)}</span></p>
                         <p class="text-xs" style="color:${t.sub};">${fmtPct(a.cdi_pct, a.cdi_pct % 1 ? 2 : 0)}% do CDI · ${a.days} dia${a.days === 1 ? '' : 's'} · IR ${fmtPct(a.ir_rate, 1)}%</p>
-                        ${a.redeemed_pct > 0.01 || a.closed_date ? `<p class="text-xs" style="color:${t.sub};">${a.closed_date ? `Totalmente resgatada em ${_invDate(a.closed_date)}` : `${fmtPct(a.redeemed_pct, 1)}% resgatado`}</p>` : ''}
+                        ${status ? `<p class="text-xs" style="color:${t.sub};">${status}</p>` : ''}
                         ${a.notes ? `<p class="text-xs" style="color:${t.sub};">${_invEsc(a.notes)}</p>` : ''}
                     </div>
                     <div style="text-align:right;flex-shrink:0;">
-                        ${a.closed_date ? '' : `
-                        <p class="text-sm font-bold" style="color:${t.blue} !important;">${_invMoney(a.net_value)}</p>
-                        <p class="text-xs" style="color:${t.sub};">bruto ${_invMoney(a.gross_value)}</p>
-                        <p class="text-xs" style="color:${t.sub};">IR ${_invMoney(a.ir)}${a.iof > 0.005 ? ` · IOF ${_invMoney(a.iof)}` : ''}</p>`}
+                        ${right}
                         <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:2px;">
                             <button onclick="showInvestmentModal(${a.id})" class="text-sm">✏️</button>
                             <button onclick="deleteInvestment(${a.id})" class="text-sm">🗑️</button>
                         </div>
                     </div>
                 </div>`;
-            const isDone = a => !!a.closed_date;
-            const done = inst.applications.filter(isDone);
-            const doneOpen = window._inv.redeemedOpen.has(`${si}:${inst.institution}`);
-            const apps = inst.applications.filter(a => !isDone(a)).map(row).join('') + (done.length ? `
-                <div onclick="_invToggleRedeemed(${si}, ${ii})" style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-top:1px solid ${t.border};cursor:pointer;">
-                    <span class="text-xs font-medium" style="color:${t.sub};">Totalmente resgatadas (${done.length})</span>
-                    <span style="color:${t.sub};font-size:12px;transition:transform .2s;transform:rotate(${doneOpen ? 90 : 0}deg);">❯</span>
+            };
+            const key = `${si}:${inst.institution}`;
+            const group = (list, label, set, toggle) => !list.length ? '' : `
+                <div onclick="${toggle}(${si}, ${ii})" style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-top:1px solid ${t.border};cursor:pointer;">
+                    <span class="text-xs font-medium" style="color:${t.sub};">${label} (${list.length})</span>
+                    <span style="color:${t.sub};font-size:12px;transition:transform .2s;transform:rotate(${set.has(key) ? 90 : 0}deg);">❯</span>
                 </div>
-                ${doneOpen ? done.map(row).join('') : ''}` : '');
+                ${set.has(key) ? list.map(row).join('') : ''}`;
+            const matured = inst.applications.filter(a => a.matured_date);
+            const done = inst.applications.filter(a => a.closed_date && !a.matured_date);
+            const apps = inst.applications.filter(a => !a.closed_date && !a.matured_date).map(row).join('')
+                + group(matured, 'Vencidas', window._inv.maturedOpen, '_invToggleMatured')
+                + group(done, 'Totalmente resgatadas', window._inv.redeemedOpen, '_invToggleRedeemed');
 
             const wdsOpen = window._inv.withdrawalsOpen.has(`${si}:${inst.institution}`);
             const wds = inst.withdrawals.length ? `
@@ -205,6 +220,12 @@
             _invRender();
         };
 
+        window._invToggleMatured = function(si, ii) {
+            const key = `${si}:${window._inv.data.sections[si].institutions[ii].institution}`;
+            window._inv.maturedOpen.has(key) ? window._inv.maturedOpen.delete(key) : window._inv.maturedOpen.add(key);
+            _invRender();
+        };
+
         window._invToggleRedeemed = function(si, ii) {
             const key = `${si}:${window._inv.data.sections[si].institutions[ii].institution}`;
             window._inv.redeemedOpen.has(key) ? window._inv.redeemedOpen.delete(key) : window._inv.redeemedOpen.add(key);
@@ -233,7 +254,7 @@
         // Dias (corridos) em que ao menos uma aplicação existia, até `cut` — períodos sem aplicação ficam de fora.
         function _invActiveDays(apps, cut) {
             const day = s => Date.UTC(...s.split('-').map((v, i) => i === 1 ? v - 1 : +v)) / 864e5;
-            const spans = apps.map(a => [day(a.application_date), day(a.closed_date && a.closed_date < cut ? a.closed_date : cut)])
+            const spans = apps.map(a => { const end = a.matured_date || a.closed_date; return [day(a.application_date), day(end && end < cut ? end : cut)]; })
                 .sort((x, y) => x[0] - y[0]);
             let total = 0, s0 = null, e0 = null;
             for (const [s, e] of spans) {
@@ -294,9 +315,11 @@
             if (!months.length) return '';
             const years = [...new Set(months.map(m => m.month.slice(0, 4)))].sort().reverse();
             window._inv.yearsOpen ||= new Set([years[0]]);
-            const cell = 'padding:8px 4px;text-align:right;white-space:nowrap;';
+            // Compacta para caber no celular sem rolagem lateral: sem "R$" nas células, fonte 11px, padding menor
+            const cell = 'padding:8px 3px;text-align:right;white-space:nowrap;';
+            const num = v => (Math.abs(v) < 0.005 ? 0 : v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
             const pct = v => v != null ? `${fmtPct(v)}%` : '—';
-            const money = (v, bold) => `<td style="${cell}${bold ? 'font-weight:600;' : ''}color:${v >= 0 ? t.green : t.red};">${_invMoney(v)}</td>`;
+            const money = (v, bold) => `<td style="${cell}${bold ? 'font-weight:600;' : ''}color:${v >= 0 ? t.green : t.red};">${num(v)}</td>`;
             // Rendimento líquido real do mês: (1 + líquido ÷ capital médio) ÷ (1 + IPCA) − 1
             const realF = m => m.ipca == null || !(m.avg_capital > 0.5) ? null : (1 + m.net_yield / m.avg_capital) / (1 + m.ipca / 100);
             const realPct = (v, bold) => v == null ? `<td style="${cell}">—</td>`
@@ -308,10 +331,10 @@
                 const acc = f => ms.some(m => m[f] == null) ? null : (ms.reduce((x, m) => x * (1 + m[f] / 100), 1) - 1) * 100;
                 const head = `
                     <tr onclick="_invToggleYear('${y}')" style="border-top:1px solid ${t.border};cursor:pointer;background:${t.soft};">
-                        <td style="padding:8px 4px;white-space:nowrap;font-weight:700;">
+                        <td style="padding:8px 3px;white-space:nowrap;font-weight:700;">
                             <span style="display:inline-block;font-size:10px;color:${t.sub};transition:transform .2s;transform:rotate(${open ? 90 : 0}deg);">❯</span> ${y}
                         </td>
-                        <td style="${cell}font-weight:600;">${_invMoney(sum('net_yield'))}</td>
+                        <td style="${cell}font-weight:600;">${num(sum('net_yield'))}</td>
                         <td style="${cell}font-weight:600;">${pct(acc('selic'))}</td>
                         <td style="${cell}font-weight:600;">${pct(acc('ipca'))}</td>
                         ${money(sum('above_inflation'), true)}
@@ -319,8 +342,8 @@
                     </tr>`;
                 const rows = !open ? '' : ms.map(m => `
                     <tr style="border-top:1px solid ${t.border};">
-                        <td style="padding:8px 4px 8px 18px;white-space:nowrap;">${_invMonth(m.month)}</td>
-                        <td style="${cell}">${_invMoney(m.net_yield)}</td>
+                        <td style="padding:8px 3px 8px 16px;white-space:nowrap;">${_invMonth(m.month)}</td>
+                        <td style="${cell}">${num(m.net_yield)}</td>
                         <td style="${cell}">${pct(m.selic)}</td>
                         <td style="${cell}">${pct(m.ipca)}</td>
                         ${money(m.above_inflation, false)}
@@ -332,14 +355,14 @@
                 <div class="bg-white rounded-lg shadow p-4 mb-4">
                     <h3 class="font-bold mb-2" style="font-size:1rem;">Rendimento mensal</h3>
                     <div style="overflow-x:auto;">
-                    <table style="width:100%;font-size:12px;border-collapse:collapse;">
+                    <table style="width:100%;font-size:11px;border-collapse:collapse;">
                         <thead><tr style="color:${t.sub};font-size:11px;">
-                            <th style="text-align:left;padding:4px;font-weight:500;">Mês</th>
-                            <th style="text-align:right;padding:4px;font-weight:500;">Rend. líquido</th>
-                            <th style="text-align:right;padding:4px;font-weight:500;">Selic</th>
-                            <th style="text-align:right;padding:4px;font-weight:500;">IPCA</th>
-                            <th style="text-align:right;padding:4px;font-weight:500;">Rend. líq. real</th>
-                            <th style="text-align:right;padding:4px;font-weight:500;">(%)</th>
+                            <th style="text-align:left;padding:4px 3px;font-weight:500;">Mês</th>
+                            <th style="text-align:right;padding:4px 3px;font-weight:500;">Rend. líquido</th>
+                            <th style="text-align:right;padding:4px 3px;font-weight:500;">Selic</th>
+                            <th style="text-align:right;padding:4px 3px;font-weight:500;">IPCA</th>
+                            <th style="text-align:right;padding:4px 3px;font-weight:500;">Rend. líq. real</th>
+                            <th style="text-align:right;padding:4px 3px;font-weight:500;">(%)</th>
                         </tr></thead>
                         <tbody>${body}</tbody>
                     </table>
@@ -403,8 +426,13 @@
                         <input type="date" id="inv_date" value="${a?.application_date || _invToday()}" max="${_invToday()}" required style="${inputStyle}">
                     </div>
                     <div>
+                        ${label('Vencimento (opcional)')}
+                        <input type="date" id="inv_maturity" value="${a?.maturity_date || ''}" style="${inputStyle}">
+                        <p style="font-size:11px;color:${t.sub};margin-top:5px;">No vencimento o banco paga tudo automaticamente. Não conta como resgate.</p>
+                    </div>
+                    <div>
                         ${label('Notas (opcional)')}
-                        <textarea id="inv_notes" rows="2" placeholder="Ex: vencimento, liquidez..." style="${inputStyle};resize:vertical;">${_invEsc(a?.notes || '')}</textarea>
+                        <textarea id="inv_notes" rows="2" placeholder="Ex: liquidez, observações..." style="${inputStyle};resize:vertical;">${_invEsc(a?.notes || '')}</textarea>
                     </div>
                     <div id="inv_error" class="hidden" style="color:#d93025;font-size:0.85rem;"></div>` });
         };
@@ -453,6 +481,7 @@
                 cdi_pct: parseFloat(document.getElementById('inv_cdi').value),
                 amount: parseFloat(document.getElementById('inv_amount').value),
                 application_date: document.getElementById('inv_date').value,
+                maturity_date: document.getElementById('inv_maturity').value || null,
                 notes: document.getElementById('inv_notes').value.trim() || null,
             };
             try {

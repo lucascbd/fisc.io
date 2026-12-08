@@ -298,6 +298,7 @@ class Investment(Base):
     cdi_pct          = Column(Numeric(7, 2), nullable=False)
     amount           = Column(Numeric(14, 2), nullable=False)
     application_date = Column(Date, nullable=False)
+    maturity_date    = Column(Date)  # vencimento: o banco paga tudo (líquido) automaticamente nessa data
     notes            = Column(String)
     created_at       = Column(DateTime(timezone=True), server_default=func.now())
 

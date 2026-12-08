@@ -59,6 +59,7 @@ _safe_add_column('CREATE INDEX IF NOT EXISTS idx_ipca_d4 ON ipca ("D4C", "D4N")'
 _safe_add_column(investment_service.IR_SEED_SQL)
 _safe_add_column("ALTER TABLE investment_withdrawals DROP COLUMN IF EXISTS is_net")
 _safe_add_column("ALTER TABLE investment_withdrawals DROP COLUMN IF EXISTS investment_id")
+_safe_add_column("ALTER TABLE investments ADD COLUMN IF NOT EXISTS maturity_date DATE")
 
 # ── TTL cache em memória (invalida por prefixo) ──────────────────────────────
 _ttl_cache: dict = {}
@@ -3050,6 +3051,7 @@ class InvestmentIn(BaseModel):
     cdi_pct: float
     amount: float
     application_date: str
+    maturity_date: Optional[str] = None
     notes: Optional[str] = None
 
 
@@ -3087,7 +3089,7 @@ def _investment_inputs(db: Session, user_id: int):
 
 def _app_input(a: Investment) -> dict:
     return {"id": a.id, "investment_type": a.investment_type, "cdi_pct": float(a.cdi_pct),
-            "amount": float(a.amount), "application_date": a.application_date}
+            "amount": float(a.amount), "application_date": a.application_date, "maturity_date": a.maturity_date}
 
 
 def _wd_input(w: InvestmentWithdrawal) -> dict:
@@ -3122,6 +3124,7 @@ def investments_summary(db: Session = Depends(get_db), current_user: User = Depe
         applications = [{
             "id": a.id, "cdi_pct": float(a.cdi_pct), "amount": float(a.amount),
             "application_date": a.application_date.isoformat(), "notes": a.notes,
+            "maturity_date": a.maturity_date.isoformat() if a.maturity_date else None,
             "institution_icon": a.institution_icon, **calc[a.id],
         } for a in sorted(p["apps"], key=lambda a: (a.application_date, a.id))]
         withdrawals = [{
@@ -3181,22 +3184,32 @@ def investments_summary(db: Session = Depends(get_db), current_user: User = Depe
     }
 
 
-def _validate_investment(data: InvestmentIn) -> date:
+def _validate_investment(data: InvestmentIn) -> tuple:
     if data.investment_type not in INVESTMENT_TYPES:
         raise HTTPException(status_code=422, detail="Tipo de investimento não suportado.")
     if not data.institution.strip():
         raise HTTPException(status_code=422, detail="Informe a instituição.")
     if data.amount <= 0 or data.cdi_pct <= 0:
         raise HTTPException(status_code=422, detail="Valor e % do CDI devem ser positivos.")
-    return _parse_past_date(data.application_date, "Data da aplicação")
+    d = _parse_past_date(data.application_date, "Data da aplicação")
+    maturity = None
+    if data.maturity_date:
+        try:
+            maturity = date.fromisoformat(data.maturity_date)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Data de vencimento inválida.")
+        if maturity <= d:
+            raise HTTPException(status_code=422, detail="O vencimento deve ser depois da data da aplicação.")
+    return d, maturity
 
 
 @app.post(f"{settings.API_V1_PREFIX}/investments", status_code=201)
 def create_investment(data: InvestmentIn, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    d = _validate_investment(data)
+    d, maturity = _validate_investment(data)
     inv = Investment(user_id=current_user.id, investment_type=data.investment_type,
                      institution=data.institution.strip(), institution_icon=data.institution_icon or None,
-                     cdi_pct=data.cdi_pct, amount=data.amount, application_date=d, notes=data.notes or None)
+                     cdi_pct=data.cdi_pct, amount=data.amount, application_date=d, maturity_date=maturity,
+                     notes=data.notes or None)
     db.add(inv)
     db.commit()
     return {"id": inv.id}
@@ -3207,11 +3220,11 @@ def update_investment(investment_id: int, data: InvestmentIn, db: Session = Depe
     inv = db.query(Investment).filter(Investment.id == investment_id, Investment.user_id == current_user.id).first()
     if not inv:
         raise HTTPException(status_code=404, detail="Aplicação não encontrada.")
-    d = _validate_investment(data)
+    d, maturity = _validate_investment(data)
     old_inst = inv.institution
     inv.investment_type, inv.institution = data.investment_type, data.institution.strip()
     inv.institution_icon, inv.cdi_pct, inv.amount = data.institution_icon or None, data.cdi_pct, data.amount
-    inv.application_date, inv.notes = d, data.notes or None
+    inv.application_date, inv.maturity_date, inv.notes = d, maturity, data.notes or None
     # Renomear a instituição da única aplicação restante leva os resgates junto
     if old_inst != inv.institution and not db.query(Investment).filter(
             Investment.user_id == current_user.id, Investment.institution == old_inst,

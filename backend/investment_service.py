@@ -13,6 +13,9 @@ Modelo (por "carteira" = tipo de investimento + instituição):
   dinheiro ficou aplicado no mês (resgatado no dia 5, só paga 5 dias de inflação). O que exceder
   essa base (valor líquido − base) é o que pode ser sacado sem perder poder de compra. Saques acima
   do excedente reduzem a base; quando todas as aplicações se esgotam, a base volta a zero.
+- Vencimento: na data de vencimento o banco paga a aplicação inteira (líquido de IR/IOF). Não é
+  resgate: sai da carteira levando a sua parte proporcional da base protegida, sem consumir o
+  excedente das outras aplicações nem entrar como saque.
 - Só contam meses fechados com IPCA divulgado. O rendimento de meses sem IPCA (inclusive o mês
   corrente) fica integralmente na base até o índice sair.
 """
@@ -59,12 +62,13 @@ def _taxes(a, gain: float, rates, on: date):
 
 
 class _App:
-    __slots__ = ("id", "type", "cdi", "amount", "start", "value", "basis", "last_redeemed")
+    __slots__ = ("id", "type", "cdi", "amount", "start", "maturity", "value", "basis", "last_redeemed", "matured")
 
-    def __init__(self, id, type, cdi, amount, start):
-        self.id, self.type, self.cdi, self.amount, self.start = id, type, cdi, amount, start
+    def __init__(self, id, type, cdi, amount, start, maturity=None):
+        self.id, self.type, self.cdi, self.amount, self.start, self.maturity = id, type, cdi, amount, start, maturity
         self.value = self.basis = 0.0
         self.last_redeemed = None
+        self.matured = None  # {"date", "gross", "ir", "iof", "net"} quando venceu
 
 
 def _net(a: _App, rates, on: date) -> float:
@@ -121,14 +125,15 @@ def gross_for_net(ordered, net_target: float, rates, on: date) -> float:
 
 def simulate_pool(apps, withdrawals, selic: dict, ipca: dict, rates, today: date):
     """
-    apps:        [{id, investment_type, cdi_pct, amount, application_date}]
+    apps:        [{id, investment_type, cdi_pct, amount, application_date, maturity_date?}]
     withdrawals: [{id, amount (líquido), withdrawal_date}]
     selic:       {date: % ao dia}
     ipca:        {YYYYMM: % no mês}
     rates:       [(tipo, min_days, max_days, %)]
     """
     objs = sorted(
-        (_App(a["id"], a["investment_type"], a["cdi_pct"], a["amount"], a["application_date"]) for a in apps),
+        (_App(a["id"], a["investment_type"], a["cdi_pct"], a["amount"], a["application_date"],
+              a.get("maturity_date")) for a in apps),
         key=lambda a: (a.start, a.id),
     )
     wds = sorted(withdrawals, key=lambda w: (w["withdrawal_date"], w["id"]))
@@ -139,7 +144,7 @@ def simulate_pool(apps, withdrawals, selic: dict, ipca: dict, rates, today: date
     # accrued: inflação do mês corrente já incorrida (base × IPCA diário pro rata), ainda não somada à base.
     base = accrued = month_infl = nv_start = available = nv_days = 0.0
     acc = dict.fromkeys(("contributions", "gross_yield", "withdrawals_gross", "withdrawals_ir", "withdrawals_iof",
-                         "withdrawals_net"), 0.0)
+                         "withdrawals_net", "maturities_net"), 0.0)
 
     def month_known(y, m):
         return y * 100 + m in ipca and (y, m) != (today.year, today.month)
@@ -150,7 +155,7 @@ def simulate_pool(apps, withdrawals, selic: dict, ipca: dict, rates, today: date
     def close_month(y, m, snap):
         nonlocal base, accrued, month_infl, nv_start, available, nv_days
         nv_end = sum(_net(a, rates, snap) for a in active)
-        net_yield = nv_end - nv_start - acc["contributions"] + acc["withdrawals_net"]
+        net_yield = nv_end - nv_start - acc["contributions"] + acc["withdrawals_net"] + acc["maturities_net"]
         known = month_known(y, m)
         inflation = month_infl + accrued if known else net_yield
         base += accrued if known else net_yield
@@ -167,6 +172,7 @@ def simulate_pool(apps, withdrawals, selic: dict, ipca: dict, rates, today: date
                 "withdrawals_ir": acc["withdrawals_ir"],
                 "withdrawals_iof": acc["withdrawals_iof"],
                 "withdrawals_net": acc["withdrawals_net"],
+                "maturities_net": acc["maturities_net"],
                 "gross_yield": acc["gross_yield"],
                 "ir": acc["gross_yield"] - net_yield,
                 "net_yield": net_yield,
@@ -199,6 +205,25 @@ def simulate_pool(apps, withdrawals, selic: dict, ipca: dict, rates, today: date
             acc["contributions"] += a.amount
             ai += 1
 
+        # Vencimentos do dia: pagos antes dos resgates; levam só a sua parte da base protegida.
+        due = [a for a in active if a.maturity and a.maturity <= d and not a.matured and a.value > _EPS]
+        if due:
+            base += accrued
+            month_infl += accrued
+            accrued = 0.0
+            total = sum(_net(a, rates, d) for a in active)
+            for a in due:
+                ir, iof = _taxes(a, a.value - a.basis, rates, d)
+                net = a.value - ir - iof
+                if total > _EPS:
+                    base -= base * net / total
+                total -= net
+                a.matured = {"date": d, "gross": a.value, "ir": ir, "iof": iof, "net": net}
+                a.value = a.basis = 0.0
+                acc["maturities_net"] += net
+            if pool_empty():
+                base = 0.0
+
         while wi < len(wds) and wds[wi]["withdrawal_date"] <= d:
             w = wds[wi]
             base += accrued  # incorpora a inflação incorrida até hoje antes de abater o saque
@@ -207,7 +232,7 @@ def simulate_pool(apps, withdrawals, selic: dict, ipca: dict, rates, today: date
             if month_known(d.year, d.month):
                 excess = sum(_net(a, rates, d) for a in active) - base
             else:  # rendimento do mês ainda sem IPCA não conta como excedente
-                excess = nv_start + acc["contributions"] - acc["withdrawals_net"] - base
+                excess = nv_start + acc["contributions"] - acc["withdrawals_net"] - acc["maturities_net"] - base
             ordered = redemption_order(active, rates, d)
             gross, ir, iof = _redeem(ordered, gross_for_net(ordered, w["amount"], rates, d), rates, d)
             net = gross - ir - iof
@@ -243,9 +268,11 @@ def _pool_result(objs, active, months, wd_details, rates, today, available=0.0):
     apps_out = []
     for a in objs:
         if a.id in started:
-            # Esgotada (sobra < R$ 1): os dias param na data do último resgate.
-            closed = a.last_redeemed if a.last_redeemed and (a.value < CLOSED_BELOW or a.basis <= a.amount * 1e-4) else None
-            days = ((closed or today) - a.start).days
+            # Esgotada (sobra < R$ 1): os dias param na data do último resgate. Vencida: param no vencimento.
+            mat = a.matured
+            closed = None if mat else (
+                a.last_redeemed if a.last_redeemed and (a.value < CLOSED_BELOW or a.basis <= a.amount * 1e-4) else None)
+            days = ((mat["date"] if mat else closed or today) - a.start).days
             rate = ir_rate(rates, a.type, days)
             ir, iof = _taxes(a, a.value - a.basis, rates, today)
             apps_out.append({
@@ -254,12 +281,19 @@ def _pool_result(objs, active, months, wd_details, rates, today, available=0.0):
                 "ir": ir, "iof": iof, "net_value": a.value - ir - iof,
                 "redeemed_pct": 100 * (1 - a.basis / a.amount) if a.amount else 0.0,
                 "closed_date": closed.isoformat() if closed else None,
+                "matured_date": mat["date"].isoformat() if mat else None,
+                "matured_gross": mat["gross"] if mat else None,
+                "matured_ir": mat["ir"] if mat else None,
+                "matured_iof": mat["iof"] if mat else None,
+                "matured_net": mat["net"] if mat else None,
             })
         else:
             apps_out.append({
                 "id": a.id, "started": False, "days": 0, "ir_rate": ir_rate(rates, a.type, 0),
                 "gross_value": a.amount, "basis": a.amount, "gain": 0.0,
                 "ir": 0.0, "iof": 0.0, "net_value": a.amount, "redeemed_pct": 0.0, "closed_date": None,
+                "matured_date": None, "matured_gross": None, "matured_ir": None, "matured_iof": None,
+                "matured_net": None,
             })
     return {
         "applications": apps_out,
@@ -282,7 +316,8 @@ def month_selic(selic: dict, month: str):
 
 
 MONTH_SUM_FIELDS = (
-    "contributions", "withdrawals_gross", "withdrawals_ir", "withdrawals_iof", "withdrawals_net", "gross_yield", "ir",
+    "contributions", "withdrawals_gross", "withdrawals_ir", "withdrawals_iof", "withdrawals_net", "maturities_net",
+    "gross_yield", "ir",
     "net_yield", "avg_capital", "inflation", "above_inflation", "gross_value", "net_value", "protected", "available",
 )
 
