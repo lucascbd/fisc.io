@@ -65,7 +65,7 @@ services:
       RECURRING_SCHEDULE: ${RECURRING_SCHEDULE:-0 0 * * *}
       REMINDERS_SCHEDULE: ${REMINDERS_SCHEDULE:-* * 1 * *}
       IPCA_SCHEDULE: ${IPCA_SCHEDULE:-0 * * * *}
-      SELIC_SCHEDULE: ${SELIC_SCHEDULE:-30 9 * * *}
+      SELIC_SCHEDULE: ${SELIC_SCHEDULE:-0 0 * * *}
     volumes:
       - ${FIREBASE_CREDENTIALS_PATH}:/app/firebase-credentials.json:ro
     command: ["/app/cron_entrypoint.sh"]

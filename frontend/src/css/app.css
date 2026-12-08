@@ -780,7 +780,7 @@
         .dark-mode [id^="ofRow_"] .of-tag { background: #3c4043 !important; color: #9aa0a6 !important; }
         @keyframes typingBounce { 0%,80%,100%{transform:translateY(0)} 40%{transform:translateY(-5px)} }
         @keyframes spin { to { transform: rotate(360deg); } }
-        .dark-mode #ipcaIngestBtn { background: #3c4043 !important; }
+        .dark-mode #ipcaIngestBtn, .dark-mode #selicIngestBtn { background: #3c4043 !important; }
         .daily-mode-btn { background:transparent;color:#5f6368;font-weight:500;font-size:12px; }
         .daily-mode-btn.active { background:#1a73e8 !important;color:#fff !important; }
         .dark-mode #dailyModeToggle { background:#3c4043 !important; }

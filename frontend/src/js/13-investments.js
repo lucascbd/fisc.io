@@ -57,12 +57,21 @@
                 : (real ? real.real : null);
 
             const selicInfo = d.selic_last_date
-                ? `Selic ${fmtPct(d.selic_last_annual)}% a.a. · dados até ${_invDate(d.selic_last_date)}`
+                ? `Selic ${fmtPct(d.selic_last_annual)}% a.a. · ${_invDate(d.selic_last_date)}`
                 : `<span style="color:${t.red};">⚠ Selic diária ainda não carregada — rendimentos aparecerão após a próxima ingestão.</span>`;
 
+            // Atualização manual da Selic (admin), no mesmo formato do botão do IPCA na aba Inflação
+            const selicBtn = typeof user !== 'undefined' && user?.is_admin ? `
+                        <button id="selicIngestBtn" onclick="triggerSelicIngest()" title="Atualizar Selic"
+                            style="display:flex;align-items:center;justify-content:center;background:#f1f3f4;border:none;border-radius:50%;width:32px;height:32px;font-size:16px;cursor:pointer;flex-shrink:0;">
+                            <span id="selicIngestIcon">🔄</span>
+                        </button>` : '';
             const header = `
-                <div class="mb-3 flex items-end gap-2" style="justify-content:space-between;">
-                    <p class="text-xs" style="color:${t.sub};">${selicInfo}</p>
+                <div class="mb-3 flex items-center gap-2" style="justify-content:space-between;">
+                    <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+                        ${selicBtn}
+                        <p class="text-xs" style="color:${t.sub};">${selicInfo}</p>
+                    </div>
                     <button onclick="showInvestmentModal()" style="background:#1a73e8;color:#fff;border:none;border-radius:16px;padding:7px 14px;font-size:13px;font-weight:500;cursor:pointer;flex-shrink:0;">+ Aplicação</button>
                 </div>
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px;">
@@ -218,6 +227,33 @@
             const key = `${si}:${window._inv.data.sections[si].institutions[ii].institution}`;
             window._inv.withdrawalsOpen.has(key) ? window._inv.withdrawalsOpen.delete(key) : window._inv.withdrawalsOpen.add(key);
             _invRender();
+        };
+
+        window.triggerSelicIngest = async function() {
+            const btn = document.getElementById('selicIngestBtn');
+            const icon = document.getElementById('selicIngestIcon');
+            if (!btn) return;
+            btn.disabled = true;
+            icon.style.display = 'inline-block';
+            icon.style.animation = 'spin 1s linear infinite';
+            let ok = false;
+            try {
+                await api(`${API}/admin/selic/ingest`, { method: 'POST' });
+                ok = true;
+                await loadInvestments();
+            } catch (e) {
+                alert('Erro ao atualizar Selic: ' + e.message);
+            } finally {
+                // a tela pode ter sido redesenhada: pega o botão atual
+                const b = document.getElementById('selicIngestBtn'), i = document.getElementById('selicIngestIcon');
+                if (b) b.disabled = false;
+                if (i) {
+                    i.style.animation = '';
+                    i.style.display = 'inline-block';
+                    i.textContent = ok ? '✅' : '❌';
+                    setTimeout(() => { const j = document.getElementById('selicIngestIcon'); if (j) j.textContent = '🔄'; }, 3000);
+                }
+            }
         };
 
         window._invToggleMatured = function(si, ii) {
