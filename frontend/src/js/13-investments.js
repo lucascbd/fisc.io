@@ -138,7 +138,7 @@
             const row = a => `
                 <div style="display:flex;justify-content:space-between;gap:8px;padding:10px 0;border-top:1px solid ${t.border};">
                     <div style="min-width:0;">
-                        <p class="text-sm font-medium">${_invDate(a.application_date)} · ${_invMoney(a.amount)}</p>
+                        <p class="text-sm font-medium">${_invDate(a.application_date)} · <span style="color:${a.closed_date ? t.red : t.green} !important;">${_invMoney(a.amount)}</span></p>
                         <p class="text-xs" style="color:${t.sub};">${fmtPct(a.cdi_pct, a.cdi_pct % 1 ? 2 : 0)}% do CDI · ${a.days} dia${a.days === 1 ? '' : 's'} · IR ${fmtPct(a.ir_rate, 1)}%</p>
                         ${a.redeemed_pct > 0.01 || a.closed_date ? `<p class="text-xs" style="color:${t.sub};">${a.closed_date ? `Totalmente resgatada em ${_invDate(a.closed_date)}` : `${fmtPct(a.redeemed_pct, 1)}% resgatado`}</p>` : ''}
                         ${a.notes ? `<p class="text-xs" style="color:${t.sub};">${_invEsc(a.notes)}</p>` : ''}
@@ -173,7 +173,7 @@
                 ${!wdsOpen ? '' : inst.withdrawals.map(w => `
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid ${t.border};">
                         <div>
-                            <p class="text-sm">${_invDate(w.withdrawal_date)} · ${_invMoney(w.amount)}</p>
+                            <p class="text-sm">${_invDate(w.withdrawal_date)} · <span style="color:${t.red} !important;">${_invMoney(w.amount)}</span></p>
                             <p class="text-xs" style="color:${t.sub};">bruto ${_invMoney(w.gross)} · IR ${_invMoney(w.ir)}${w.iof > 0.005 ? ` · IOF ${_invMoney(w.iof)}` : ''}</p>
                         </div>
                         <div style="display:flex;gap:10px;flex-shrink:0;">
