@@ -3132,7 +3132,7 @@ def investments_summary(db: Session = Depends(get_db), current_user: User = Depe
         started = [c for c in applications if c["started"]]
         available = var_net = 0.0
         if last_ipca:
-            # Variação net da instituição: rendimento acima do IPCA − resgates até o corte do IPCA
+            # Ganho líquido real da instituição: rendimento acima do IPCA − resgates até o corte do IPCA
             var_net = sum(m["above_inflation"] for m in res["months"]) - sum(
                 float(w.amount) for w in p["wds"] if w.withdrawal_date <= cut)
             above = next((m["above_inflation"] for m in res["months"] if m["month"] == last_key), 0.0)

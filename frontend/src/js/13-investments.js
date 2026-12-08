@@ -45,7 +45,7 @@
             const totalNet = d.sections.reduce((s, x) => s + x.net_value, 0);
             const real = _invRealReturn(_invActiveMonths(d));
             const netRate = _invNetRate(_invActiveMonths(d));
-            // Toggle do tile Líquido vs. IPCA: histórico (todos os meses com aplicação) × 12m (só os meses com
+            // Toggle do tile Rend. líquido real: histórico (todos os meses com aplicação) × 12m (só os meses com
             // aplicação dentro dos últimos 12 meses com IPCA)
             const net12m = window._inv.net12m;
             const netVs = net12m ? _invNetRate(_invActiveMonths(d).filter(m => d.ipca_last_month && m.month > _invMonthsBack(d.ipca_last_month, 12))) : netRate;
@@ -75,15 +75,15 @@
                         <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${t.blue} !important;">${formatBRL(totalNet)}${netRate != null ? ` <span style="font-size:0.75rem;font-weight:500;color:${t.txt} !important;">(${fmtPct(netRate.rate, 1)}% a.a.)</span>` : ''}</p>
                     </div>
                     <div class="bg-white rounded-lg shadow p-3" onclick="_invToggleSelicMode()" style="cursor:pointer;user-select:none;">
-                        <p class="text-xs" style="color:${t.sub};">📊 Selic vs. IPCA a.a.</p>
+                        <p class="text-xs" style="color:${t.sub};">📊 Juro real a.a.</p>
                         <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;${selicVs != null ? `color:${selicVs >= 0 ? t.green : t.red} !important;` : ''}">${selicVs != null ? `${fmtPct(selicVs, 1)}%` : '—'} <span style="font-size:0.7rem;font-weight:500;color:${t.sub} !important;">${selicNow ? 'atual' : 'histórico'}</span></p>
                     </div>
                     <div class="bg-white rounded-lg shadow p-3" onclick="_invToggleNet12m()" style="cursor:pointer;user-select:none;">
-                        <p class="text-xs" style="color:${t.sub};">🎯 Líquido vs. IPCA a.a.</p>
+                        <p class="text-xs" style="color:${t.sub};">🎯 Rend. líquido real a.a.</p>
                         <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;${netVs ? `color:${netVs.real >= 0 ? t.green : t.red} !important;` : ''}">${netVs ? `${fmtPct(netVs.real, 1)}%` : '—'} <span style="font-size:0.7rem;font-weight:500;color:${t.sub} !important;">${net12m ? '12m' : 'histórico'}</span></p>
                     </div>
                     <div class="bg-white rounded-lg shadow p-3">
-                        <p class="text-xs" style="color:${t.sub};">⚖️ Variação net</p>
+                        <p class="text-xs" style="color:${t.sub};">⚖️ Ganho líquido real</p>
                         <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${netFlow ? `color:${netFlow.amount >= 0 ? t.green : t.red} !important;` : ''}">${netFlow ? Math.round(netFlow.amount).toLocaleString('pt-BR') : '—'}${netFlow && netFlow.rate != null ? ` <span style="font-size:0.75rem;font-weight:500;color:${t.txt} !important;">(${fmtPct(netFlow.rate, 1)}% a.a.)</span>` : ''}</p>
                     </div>
                     <div class="bg-white rounded-lg shadow p-3">
@@ -129,7 +129,7 @@
                     ${line(`Aplicado ${_invMoney(inst.applied)}`,
                            `Saque${month ? ` (${_invMonthLong(month)})` : ''} ${_invMoney(inst.available)}`)}
                     ${line(`Rend. líquido ${_invMoney(inst.net_value - inst.applied)}`,
-                           `Var. net ${inst.var_net < 0 ? '-' : ''}R$ ${Math.round(Math.abs(inst.var_net)).toLocaleString('pt-BR')}`)}
+                           `Ganho líq. real ${inst.var_net < 0 ? '-' : ''}R$ ${Math.round(Math.abs(inst.var_net)).toLocaleString('pt-BR')}`)}
                 </div>`;
             return `<div class="bg-white rounded-lg shadow p-4 mb-3">${head}${open ? _invInstitutionDetail(inst, si, ii, t) : ''}</div>`;
         }
@@ -226,7 +226,7 @@
             return { rate: ann(f), real: ann(f / fi) };  // real: (1 + líquido) ÷ (1 + IPCA) − 1
         }
 
-        // Variação net: rendimento acima do IPCA − resgates (0 = sacou exatamente o rendimento real; positivo =
+        // Ganho líquido real: rendimento acima do IPCA − resgates (0 = sacou exatamente o rendimento real; positivo =
         // a reserva cresce; negativo = consumiu capital), em % dos aportes, dividido pelos anos em que havia
         // dinheiro aplicado (dias cobertos por ao menos uma aplicação, da aplicação ao resgate que a esgotou,
         // até o último dia do último mês com IPCA; ÷ 365). Aportes e resgates depois do corte ficam de fora.
@@ -339,7 +339,7 @@
                             <th style="text-align:right;padding:4px;font-weight:500;">Selic</th>
                             <th style="text-align:right;padding:4px;font-weight:500;">IPCA</th>
                             <th style="text-align:right;padding:4px;font-weight:500;">Acima do IPCA</th>
-                            <th style="text-align:right;padding:4px;font-weight:500;">Líq. real</th>
+                            <th style="text-align:right;padding:4px;font-weight:500;">Rend. líq. real</th>
                         </tr></thead>
                         <tbody>${body}</tbody>
                     </table>
