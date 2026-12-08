@@ -3112,7 +3112,6 @@ def investments_summary(db: Session = Depends(get_db), current_user: User = Depe
         ly, lm = divmod(last_ipca, 100)
         last_key = f"{ly}-{lm:02d}"
         ny, nm = (ly + 1, 1) if lm == 12 else (ly, lm + 1)
-        cut = date(ny, nm, 1) - timedelta(days=1)  # último dia do último mês com IPCA
     sections: dict = {}
     all_months = []
     for (inv_type, inst), p in sorted(pools.items(), key=lambda kv: (kv[0][0], kv[0][1].lower())):
@@ -3132,9 +3131,9 @@ def investments_summary(db: Session = Depends(get_db), current_user: User = Depe
         started = [c for c in applications if c["started"]]
         available = var_net = 0.0
         if last_ipca:
-            # Ganho líquido real da instituição: rendimento acima do IPCA − resgates até o corte do IPCA
-            var_net = sum(m["above_inflation"] for m in res["months"]) - sum(
-                float(w.amount) for w in p["wds"] if w.withdrawal_date <= cut)
+            # Ganho líquido real da instituição: rendimento acima do IPCA (meses com IPCA) − todos os resgates,
+            # inclusive os feitos depois do último IPCA (já saem da reserva acumulada)
+            var_net = sum(m["above_inflation"] for m in res["months"]) - sum(float(w.amount) for w in p["wds"])
             above = next((m["above_inflation"] for m in res["months"] if m["month"] == last_key), 0.0)
             spent = sum(float(w.amount) for w in p["wds"]
                         if (w.withdrawal_date.year, w.withdrawal_date.month) == (ny, nm))
