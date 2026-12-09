@@ -947,25 +947,36 @@ def get_inflation_data(
     filter_pm_ids = set(int(x) for x in pm_ids.split(',')) if pm_ids else None
 
     # 1. Buscar parcelas visíveis com categoria e código IPCA
-    # Quando filter_months é informado, filtra no SQL para evitar carregar toda a tabela — mas com 11 meses
-    # a mais antes do primeiro mês, que entram só nos pesos da cesta (janela móvel de 12 meses, ver passo 4).
+    # Quando filter_months é informado, filtra no SQL para evitar carregar toda a tabela — mas com meses a
+    # mais que entram só nos pesos da cesta (ver passo 4): 11 antes do primeiro mês selecionado e, se o
+    # histórico ainda for curto, até completar os 12 primeiros meses de dados.
     sql_date_filter = ""
     sql_pm_filter = ""
     sql_params: dict = {"uid": current_user.id}
+    visible_sql = """
+        WHERE e.id IN (
+            SELECT DISTINCT e2.id FROM expenses e2
+            LEFT JOIN split_profile_users spu ON spu.profile_id = e2.split_profile_id
+            WHERE e2.paid_by_user_id = :uid OR spu.user_id = :uid
+        )"""
+    if filter_pm_ids:
+        sql_pm_filter = "AND e.payment_method_id = ANY(:pm_ids)"
+        sql_params["pm_ids"] = list(filter_pm_ids)
     if filter_months:
         parsed = sorted(filter_months)
         min_y, min_m = map(int, min(parsed).split('-'))
         max_y, max_m = map(int, max(parsed).split('-'))
         start_idx = min_y * 12 + (min_m - 1) - (_BASKET_WINDOW - 1)
-        sql_start = date(start_idx // 12, start_idx % 12 + 1, 1)
-        sql_end_y, sql_end_m = (max_y + 1, 1) if max_m == 12 else (max_y, max_m + 1)
-        sql_end = date(sql_end_y, sql_end_m, 1)
+        end_idx = max_y * 12 + max_m  # primeiro mês depois do último selecionado
+        first_due = db.execute(text(f"""
+            SELECT MIN(es.due_date) FROM expense_splits es JOIN expenses e ON es.expense_id = e.id
+            {visible_sql} {sql_pm_filter}
+        """), sql_params).scalar()
+        if first_due:
+            end_idx = max(end_idx, first_due.year * 12 + first_due.month - 1 + _BASKET_WINDOW)
+        sql_params["sql_start"] = date(start_idx // 12, start_idx % 12 + 1, 1)
+        sql_params["sql_end"] = date(end_idx // 12, end_idx % 12 + 1, 1)
         sql_date_filter = "AND es.due_date >= :sql_start AND es.due_date < :sql_end"
-        sql_params["sql_start"] = sql_start
-        sql_params["sql_end"] = sql_end
-    if filter_pm_ids:
-        sql_pm_filter = "AND e.payment_method_id = ANY(:pm_ids)"
-        sql_params["pm_ids"] = list(filter_pm_ids)
 
     splits_raw = db.execute(text(f"""
         SELECT es.user_id, es.user_amount, es.due_date, e.category_id,
@@ -976,11 +987,7 @@ def get_inflation_data(
         JOIN expenses e ON es.expense_id = e.id
         JOIN categories c ON e.category_id = c.id
         JOIN users u ON es.user_id = u.id
-        WHERE e.id IN (
-            SELECT DISTINCT e2.id FROM expenses e2
-            LEFT JOIN split_profile_users spu ON spu.profile_id = e2.split_profile_id
-            WHERE e2.paid_by_user_id = :uid OR spu.user_id = :uid
-        )
+        {visible_sql}
         {sql_date_filter}
         {sql_pm_filter}
         ORDER BY es.due_date
@@ -1094,6 +1101,8 @@ def get_inflation_data(
     # Peso de cada código IPCA no mês m = seu gasto nele nos 12 meses até m (inclusive), independente dos
     # meses selecionados no filtro. Um gasto pontual pesa no máximo 1/12 da cesta, e uma categoria comprada
     # num mês continua na cesta nos seguintes — as quedas de preço dela também entram, não só os picos.
+    # Enquanto o histórico não tem 12 meses (janela incompleta), a cesta é a dos 12 primeiros meses de dados,
+    # como o IBGE usa os pesos de uma pesquisa de orçamento: evita que os primeiros meses dependam de 1–2 meses.
     # Taxa do mês = Σ peso × IPCA do código no mês ÷ Σ peso (só códigos com IPCA publicado no mês).
     # Acumulado composto: Π(1 + taxa) − 1, como o IBGE divulga.
     spend_by_code_month = defaultdict(lambda: defaultdict(float))  # {code: {month_idx: R$}}
@@ -1102,16 +1111,18 @@ def get_inflation_data(
         if (expense_type == 'individual' and is_shared) or (expense_type == 'shared' and not is_shared):
             continue
         spend_by_code_month[code][due_date.year * 12 + due_date.month - 1] += amount
+    first_idx = min((i for by_month in spend_by_code_month.values() for i in by_month), default=None)
 
     def _basket_rate(m: str):
         y, mo = map(int, m.split('-'))
         idx, month_int = y * 12 + mo - 1, y * 100 + mo
+        win_end = idx if first_idx is None else max(idx, first_idx + _BASKET_WINDOW - 1)
         num = den = 0.0
         for code, by_month in spend_by_code_month.items():
             v = ipca_dict.get((code, month_int))
             if v is None:
                 continue
-            w = sum(by_month.get(i, 0.0) for i in range(idx - _BASKET_WINDOW + 1, idx + 1))
+            w = sum(by_month.get(i, 0.0) for i in range(win_end - _BASKET_WINDOW + 1, win_end + 1))
             num += w * v
             den += w
         return num / den if den > 0 else 0.0
