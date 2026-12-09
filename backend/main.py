@@ -923,6 +923,9 @@ def list_inflation_months(db: Session = Depends(get_db), _: User = Depends(get_c
             months.append(f"{d3c[:4]}-{d3c[4:]}")
     return _cache_set("ipca:months", {"months": months, "latest": months[0] if months else None})
 
+_BASKET_WINDOW = 12  # meses da janela móvel que define os pesos da cesta em "Minha inflação"
+
+
 @app.get(f"{settings.API_V1_PREFIX}/inflation/data")
 def get_inflation_data(
     d1c: int = Query(1, description="D1C location code (1=Brasil, 4801=RJ)"),
@@ -944,7 +947,8 @@ def get_inflation_data(
     filter_pm_ids = set(int(x) for x in pm_ids.split(',')) if pm_ids else None
 
     # 1. Buscar parcelas visíveis com categoria e código IPCA
-    # Quando filter_months é informado, filtra no SQL para evitar carregar toda a tabela
+    # Quando filter_months é informado, filtra no SQL para evitar carregar toda a tabela — mas com 11 meses
+    # a mais antes do primeiro mês, que entram só nos pesos da cesta (janela móvel de 12 meses, ver passo 4).
     sql_date_filter = ""
     sql_pm_filter = ""
     sql_params: dict = {"uid": current_user.id}
@@ -952,7 +956,8 @@ def get_inflation_data(
         parsed = sorted(filter_months)
         min_y, min_m = map(int, min(parsed).split('-'))
         max_y, max_m = map(int, max(parsed).split('-'))
-        sql_start = date(min_y, min_m, 1)
+        start_idx = min_y * 12 + (min_m - 1) - (_BASKET_WINDOW - 1)
+        sql_start = date(start_idx // 12, start_idx % 12 + 1, 1)
         sql_end_y, sql_end_m = (max_y + 1, 1) if max_m == 12 else (max_y, max_m + 1)
         sql_end = date(sql_end_y, sql_end_m, 1)
         sql_date_filter = "AND es.due_date >= :sql_start AND es.due_date < :sql_end"
@@ -982,6 +987,7 @@ def get_inflation_data(
     """), sql_params).fetchall()
 
     filtered = []
+    basket_rows = []  # mesmos filtros, exceto o de meses: alimentam os pesos da cesta
     # Track ALL splits per expense per month to detect shared expenses (needs full scan before filtering)
     expense_month_users = defaultdict(lambda: defaultdict(set))  # {expense_id: {month_str: set(user_ids)}}
 
@@ -989,11 +995,13 @@ def get_inflation_data(
         user_id, user_amount, due_date, category_id, ipca_code, cat_name, cat_icon, user_pct, expense_id, user_name = r
         month_str = f"{due_date.year}-{str(due_date.month).zfill(2)}"
         expense_month_users[expense_id][month_str].add(user_id)
-        if filter_months and month_str not in filter_months:
-            continue
         if filter_cat_ids and category_id not in filter_cat_ids:
             continue
         if filter_user_ids and user_id not in filter_user_ids:
+            continue
+        if user_id == current_user.id and ipca_code:
+            basket_rows.append((float(user_amount), due_date, ipca_code, expense_id, month_str))
+        if filter_months and month_str not in filter_months:
             continue
         filtered.append((user_id, float(user_amount), due_date, category_id, ipca_code, cat_name, cat_icon or '📁', month_str, float(user_pct), expense_id, user_name))
 
@@ -1030,7 +1038,6 @@ def get_inflation_data(
             running += ipca_dict.get((code, m), 0.0)
 
     # 3. Cálculo principal por mês
-    monthly_num = defaultdict(float)
     monthly_den = defaultdict(float)
     monthly_adj = defaultdict(float)
     monthly_adj_individual = defaultdict(float)
@@ -1064,7 +1071,6 @@ def get_inflation_data(
             else:
                 # Only include in IPCA weighting if the category has an IPCA code
                 if ipca_code:
-                    monthly_num[month_str] += user_amount * v
                     monthly_den[month_str] += user_amount
                     cat_monthly_num[category_id][month_str] += user_amount * v
                     cat_monthly_den[category_id][month_str] += user_amount
@@ -1084,20 +1090,47 @@ def get_inflation_data(
 
     sorted_months = sorted(monthly_adj.keys())
 
-    # 4. Minha Inflação acumulada (com rate mensal para tooltip)
+    # 4. Minha Inflação: cesta com os SEUS pesos, como o IPCA faz com a POF, mas móvel (MAT).
+    # Peso de cada código IPCA no mês m = seu gasto nele nos 12 meses até m (inclusive), independente dos
+    # meses selecionados no filtro. Um gasto pontual pesa no máximo 1/12 da cesta, e uma categoria comprada
+    # num mês continua na cesta nos seguintes — as quedas de preço dela também entram, não só os picos.
+    # Taxa do mês = Σ peso × IPCA do código no mês ÷ Σ peso (só códigos com IPCA publicado no mês).
+    # Acumulado composto: Π(1 + taxa) − 1, como o IBGE divulga.
+    spend_by_code_month = defaultdict(lambda: defaultdict(float))  # {code: {month_idx: R$}}
+    for amount, due_date, code, expense_id, month_str in basket_rows:
+        is_shared = len(expense_month_users[expense_id].get(month_str, set())) > 1
+        if (expense_type == 'individual' and is_shared) or (expense_type == 'shared' and not is_shared):
+            continue
+        spend_by_code_month[code][due_date.year * 12 + due_date.month - 1] += amount
+
+    def _basket_rate(m: str):
+        y, mo = map(int, m.split('-'))
+        idx, month_int = y * 12 + mo - 1, y * 100 + mo
+        num = den = 0.0
+        for code, by_month in spend_by_code_month.items():
+            v = ipca_dict.get((code, month_int))
+            if v is None:
+                continue
+            w = sum(by_month.get(i, 0.0) for i in range(idx - _BASKET_WINDOW + 1, idx + 1))
+            num += w * v
+            den += w
+        return num / den if den > 0 else 0.0
+
+    def _compound(acc: float, rate: float) -> float:
+        return ((1 + acc / 100) * (1 + rate / 100) - 1) * 100
+
     my_inflation, cumulative = [], 0.0
     for m in sorted_months:
-        den = monthly_den[m]
-        rate = round(monthly_num[m] / den, 2) if den > 0 else 0.0
-        cumulative = round(cumulative + rate, 2)
-        my_inflation.append({"month": m, "rate": rate, "cumulative": cumulative})
+        rate = _basket_rate(m)
+        cumulative = _compound(cumulative, rate)
+        my_inflation.append({"month": m, "rate": round(rate, 2), "cumulative": round(cumulative, 2)})
 
-    # 5. IPCA Geral acumulado
+    # 5. IPCA Geral acumulado (composto)
     ipca_geral, geral_cum = [], 0.0
     for m in sorted_months:
         rate = ipca_geral_dict.get(int(m.replace("-", "")), 0.0)
-        geral_cum = round(geral_cum + rate, 2)
-        ipca_geral.append({"month": m, "rate": rate, "cumulative": geral_cum})
+        geral_cum = _compound(geral_cum, rate)
+        ipca_geral.append({"month": m, "rate": rate, "cumulative": round(geral_cum, 2)})
 
     # 6. Ajustado por mês
     adjusted_by_month = [
