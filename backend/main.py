@@ -1025,17 +1025,17 @@ def get_inflation_data(
     max_month = months_in_splits[-1]
 
     # Pré-calcular v_accum para cada (ipca_code, month_int) único
-    # v_accum[code][month] = soma do IPCA dos meses POSTERIORES a month (exclui o próprio)
-    # Usa suffix-sum: percorre months_in_splits de trás pra frente, O(codes × months)
+    # v_accum[code][month] = IPCA acumulado (composto) dos meses POSTERIORES a month (exclui o próprio), em %
+    # Percorre months_in_splits de trás pra frente, O(codes × months)
     unique_codes = {r[4] for r in filtered if r[4]}
     v_accum_cache: dict = {}
     for code in unique_codes:
-        running = 0.0
+        factor = 1.0
         v_accum_cache[code] = {}
-        # Iterar de trás pra frente: para cada mês, o acumulado posterior é a soma que já temos
+        # Iterar de trás pra frente: para cada mês, o fator posterior é o produto que já temos
         for m in reversed(months_in_splits):
-            v_accum_cache[code][m] = running
-            running += ipca_dict.get((code, m), 0.0)
+            v_accum_cache[code][m] = (factor - 1) * 100
+            factor *= 1 + ipca_dict.get((code, m), 0.0) / 100
 
     # 3. Cálculo principal por mês
     monthly_den = defaultdict(float)
@@ -1151,9 +1151,9 @@ def get_inflation_data(
         cum, series = 0.0, []
         for m in sorted_months:
             den = cat_monthly_den[cat_id].get(m, 0.0)
-            rate = round(month_num_dict.get(m, 0.0) / den, 2) if den > 0 else 0.0
-            cum = round(cum + rate, 2)
-            series.append({"month": m, "rate": rate, "cumulative": cum})
+            rate = month_num_dict.get(m, 0.0) / den if den > 0 else 0.0
+            cum = _compound(cum, rate)
+            series.append({"month": m, "rate": round(rate, 2), "cumulative": round(cum, 2)})
         if any(d["rate"] != 0 for d in series):
             category_inflation.append({"category_id": cat_id, "name": name, "icon": icon, "series": series})
     category_inflation.sort(key=lambda x: abs(sum(d["cumulative"] for d in x["series"])), reverse=True)
@@ -2920,15 +2920,15 @@ def get_target_stats(
         """), {"d1c": user_d1c, "codes": list(unique_codes)}).fetchall()
         ipca_dict = {(r[0], r[1]): float(r[2]) for r in ipca_rows}
 
-    # Suffix-sum: v_accum[code][month_int] = sum of IPCA for months AFTER month_int
+    # v_accum[code][month_int] = IPCA acumulado (composto) dos meses APÓS month_int, em %
     max_month_int = current_year * 100 + current_mon
     v_accum_cache: dict = {}
     for code in unique_codes:
-        running = 0.0
+        factor = 1.0
         v_accum_cache[code] = {}
         for m_int in sorted(all_months_needed, reverse=True):
-            v_accum_cache[code][m_int] = running
-            running += ipca_dict.get((code, m_int), 0.0)
+            v_accum_cache[code][m_int] = (factor - 1) * 100
+            factor *= 1 + ipca_dict.get((code, m_int), 0.0) / 100
 
     # ── 4. Compute spent (current month) and history transactions ──
     current_month_int = current_year * 100 + current_mon
