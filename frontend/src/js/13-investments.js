@@ -6,7 +6,7 @@
         const _invMoney = v => `${v < 0 ? '-' : ''}R$ ${formatBRL(Math.abs(v))}`;
         const _invDate = iso => iso ? iso.split('-').reverse().join('/') : '';
         const _invMonth = ym => { const [y, m] = ym.split('-'); return `${_INV_MONTHS[+m - 1]}/${y.slice(2)}`; };
-        const _invMonthLong = ym => { const [y, m] = ym.split('-'); return `${_INV_MONTHS[+m - 1].toLowerCase()}/${y}`; };
+        const _invMonthTitle = ym => { const [y, m] = ym.split('-'); return `${_INV_MONTHS[+m - 1]}/${y}`; };
         const _invToday = () => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-${String(n.getDate()).padStart(2,'0')}`; };
         const _invTheme = () => {
             const dark = document.body.classList.contains('dark-mode');
@@ -48,6 +48,10 @@
             // Toggle do tile Rend. líquido real: histórico (todos os meses com aplicação) × 12m (só os meses com
             // aplicação dentro dos últimos 12 meses com IPCA)
             const net12m = window._inv.net12m;
+            // Tile do último mês com IPCA: rendimento líquido real em R$ e % do mês
+            const lastM = d.months.find(m => m.month === d.available_month);
+            const lastPct = lastM && lastM.avg_capital > 0.5
+                ? ((1 + lastM.net_yield / lastM.avg_capital) / (1 + lastM.ipca / 100) - 1) * 100 : null;
             const netVs = net12m ? _invNetRate(_invActiveMonths(d).filter(m => d.ipca_last_month && m.month > _invMonthsBack(d.ipca_last_month, 12))) : netRate;
             const netFlow = _invNetFlow(d);
             // Toggle do tile: histórico (meses com aplicação) × atual (última Selic diária anualizada vs. IPCA 12 meses)
@@ -96,8 +100,8 @@
                         <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${netFlow ? `color:${netFlow.amount >= 0 ? t.green : t.red} !important;` : ''}">${netFlow ? Math.round(netFlow.amount).toLocaleString('pt-BR') : '—'}${netFlow && netFlow.rate != null ? ` <span style="font-size:0.75rem;font-weight:500;color:${t.txt} !important;">(${fmtPct(netFlow.rate, 1)}% a.a.)</span>` : ''}</p>
                     </div>
                     <div class="bg-white rounded-lg shadow p-3">
-                        <p class="text-xs" style="color:${t.sub};">🟢 Saque${d.available_month ? ` (${_invMonthLong(d.available_month)})` : ''}</p>
-                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${d.available >= 0 ? t.green : t.red} !important;">${formatBRL(d.available)}</p>
+                        <p class="text-xs" style="color:${t.sub};">🟢 ${d.available_month ? _invMonthTitle(d.available_month) : 'Último mês'}</p>
+                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${d.available >= 0 ? t.green : t.red} !important;">${formatBRL(d.available)}${lastPct != null ? ` <span style="font-size:0.75rem;font-weight:500;color:${t.txt} !important;">(${fmtPct(lastPct, 1)}% a.m.)</span>` : ''}</p>
                     </div>
                 </div>`;
 
@@ -137,7 +141,7 @@
                         <span style="color:${t.sub};font-size:12px;transition:transform .2s;transform:rotate(${open ? 90 : 0}deg);">❯</span>
                     </div>
                     ${line(`Aplicado ${_invMoney(inst.applied)}`,
-                           `Saque${month ? ` (${_invMonthLong(month)})` : ''} ${signed(inst.available, _invMoney(inst.available))}`)}
+                           `${month ? _invMonthTitle(month) : 'Último mês'} ${signed(inst.available, _invMoney(inst.available))}`)}
                     ${line(`Rend. líquido ${_invMoney(inst.net_value - inst.applied)}`,
                            `Ganho líq. real ${signed(inst.var_net, `${inst.var_net < 0 ? '-' : ''}R$ ${Math.round(Math.abs(inst.var_net)).toLocaleString('pt-BR')}`)}`)}
                 </div>`;

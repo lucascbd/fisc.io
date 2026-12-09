@@ -3107,13 +3107,11 @@ def investments_summary(db: Session = Depends(get_db), current_user: User = Depe
     for w in wds:
         pools.setdefault((w.investment_type, w.institution), {"apps": [], "wds": []})["wds"].append(w)
 
-    # "Pode sacar (mês seguinte ao último IPCA)": rendimento líquido acima do IPCA do último mês com IPCA
-    # menos os resgates feitos no mês seguinte (negativo se os resgates superarem).
+    # "available": rendimento líquido real (acima do IPCA) do último mês com IPCA divulgado.
     last_ipca = max(ipca) if ipca else None
     if last_ipca:
         ly, lm = divmod(last_ipca, 100)
         last_key = f"{ly}-{lm:02d}"
-        ny, nm = (ly + 1, 1) if lm == 12 else (ly, lm + 1)
     sections: dict = {}
     all_months = []
     for (inv_type, inst), p in sorted(pools.items(), key=lambda kv: (kv[0][0], kv[0][1].lower())):
@@ -3137,10 +3135,7 @@ def investments_summary(db: Session = Depends(get_db), current_user: User = Depe
             # Ganho líquido real da instituição: rendimento acima do IPCA (meses com IPCA) − todos os resgates,
             # inclusive os feitos depois do último IPCA (já saem da reserva acumulada)
             var_net = sum(m["above_inflation"] for m in res["months"]) - sum(float(w.amount) for w in p["wds"])
-            above = next((m["above_inflation"] for m in res["months"] if m["month"] == last_key), 0.0)
-            spent = sum(float(w.amount) for w in p["wds"]
-                        if (w.withdrawal_date.year, w.withdrawal_date.month) == (ny, nm))
-            available = above - spent
+            available = next((m["above_inflation"] for m in res["months"] if m["month"] == last_key), 0.0)
         icon = next((a.institution_icon for a in sorted(p["apps"], key=lambda a: a.id, reverse=True)
                      if a.institution_icon), None)
         sections.setdefault(inv_type, []).append({
@@ -3178,7 +3173,7 @@ def investments_summary(db: Session = Depends(get_db), current_user: User = Depe
         "selic_last_date": last_selic.date.isoformat() if last_selic else None,
         "selic_last_annual": round(((1 + float(last_selic.rate) / 100) ** 252 - 1) * 100, 2) if last_selic else None,
         "ipca_last_month": f"{max(ipca) // 100}-{max(ipca) % 100:02d}" if ipca else None,
-        "available_month": f"{ny}-{nm:02d}" if last_ipca else None,
+        "available_month": last_key if last_ipca else None,
         # IPCA acumulado nos últimos 12 meses divulgados (composto)
         "ipca_12m": (math.prod(1 + ipca[k] / 100 for k in sorted(ipca)[-12:]) - 1) * 100 if len(ipca) >= 12 else None,
     }
