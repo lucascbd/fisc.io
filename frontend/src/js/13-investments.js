@@ -45,14 +45,18 @@
             const totalNet = d.sections.reduce((s, x) => s + x.net_value, 0);
             const real = _invRealReturn(_invActiveMonths(d));
             const netRate = _invNetRate(_invActiveMonths(d));
-            // Toggle do tile Rend. líquido real: histórico (todos os meses com aplicação) × 12m (só os meses com
-            // aplicação dentro dos últimos 12 meses com IPCA)
-            const net12m = window._inv.net12m;
+            // Visão do tile Rend. líquido real (histórico / 12 meses / 6 meses), alternada pelo clique
+            const netMode = _INV_NET_MODES[window._inv.netMode];
             // Tile do último mês com IPCA: rendimento líquido real em R$ e % do mês
             const lastM = d.months.find(m => m.month === d.available_month);
             const lastPct = lastM && lastM.avg_capital > 0.5
                 ? ((1 + lastM.net_yield / lastM.avg_capital) / (1 + lastM.ipca / 100) - 1) * 100 : null;
-            const netVs = net12m ? _invNetRate(_invActiveMonths(d).filter(m => d.ipca_last_month && m.month > _invMonthsBack(d.ipca_last_month, 12))) : netRate;
+            const netVs = netMode.months
+                ? _invNetRate(_invActiveMonths(d).filter(m => d.ipca_last_month && m.month > _invMonthsBack(d.ipca_last_month, netMode.months)))
+                : netRate;
+            // Bolinhas verticais no canto direito: quantas visões o tile tem e qual está ativa (clique alterna)
+            const dots = (n, active) => `<div style="position:absolute;right:8px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:4px;">${
+                Array.from({ length: n }, (_, i) => `<span style="width:5px;height:5px;border-radius:50%;background:${i === active ? t.blue : t.border};"></span>`).join('')}</div>`;
             const netFlow = _invNetFlow(d);
             // Toggle do tile: histórico (meses com aplicação) × atual (última Selic diária anualizada vs. IPCA 12 meses)
             const selicNow = window._inv.selicNow;
@@ -87,13 +91,15 @@
                         <p class="text-xs" style="color:${t.sub};">📈 Líquido</p>
                         <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${t.blue} !important;">${formatBRL(totalNet)}${netRate != null ? ` <span style="font-size:0.75rem;font-weight:500;color:${t.txt} !important;">(${fmtPct(netRate.rate, 1)}% a.a.)</span>` : ''}</p>
                     </div>
-                    <div class="bg-white rounded-lg shadow p-3" onclick="_invToggleSelicMode()" style="cursor:pointer;user-select:none;">
+                    <div class="bg-white rounded-lg shadow p-3" onclick="_invToggleSelicMode()" style="cursor:pointer;user-select:none;position:relative;padding-right:20px;">
+                        ${dots(2, selicNow ? 1 : 0)}
                         <p class="text-xs" style="color:${t.sub};">📊 Juro real a.a.</p>
                         <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;${selicVs != null ? `color:${selicVs >= 0 ? t.green : t.red} !important;` : ''}">${selicVs != null ? `${fmtPct(selicVs, 1)}%` : '—'} <span style="font-size:0.7rem;font-weight:500;color:${t.sub} !important;">${selicNow ? 'atual' : 'histórico'}</span></p>
                     </div>
-                    <div class="bg-white rounded-lg shadow p-3" onclick="_invToggleNet12m()" style="cursor:pointer;user-select:none;">
+                    <div class="bg-white rounded-lg shadow p-3" onclick="_invCycleNetMode()" style="cursor:pointer;user-select:none;position:relative;padding-right:20px;">
+                        ${dots(_INV_NET_MODES.length, window._inv.netMode)}
                         <p class="text-xs" style="color:${t.sub};">🎯 Rend. líquido real a.a.</p>
-                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;${netVs ? `color:${netVs.real >= 0 ? t.green : t.red} !important;` : ''}">${netVs ? `${fmtPct(netVs.real, 1)}%` : '—'} <span style="font-size:0.7rem;font-weight:500;color:${t.sub} !important;">${net12m ? '12 meses' : 'histórico'}</span></p>
+                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;${netVs ? `color:${netVs.real >= 0 ? t.green : t.red} !important;` : ''}">${netVs ? `${fmtPct(netVs.real, 1)}%` : '—'} <span style="font-size:0.7rem;font-weight:500;color:${t.sub} !important;">${netMode.label}</span></p>
                     </div>
                     <div class="bg-white rounded-lg shadow p-3">
                         <p class="text-xs" style="color:${t.sub};">⚖️ Ganho líquido real</p>
@@ -101,7 +107,7 @@
                     </div>
                     <div class="bg-white rounded-lg shadow p-3">
                         <p class="text-xs" style="color:${t.sub};">🟢 ${d.available_month ? _invMonthTitle(d.available_month) : 'Último mês'}</p>
-                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${d.available >= 0 ? t.green : t.red} !important;">${formatBRL(d.available)}${lastPct != null ? ` <span style="font-size:0.75rem;font-weight:500;color:${t.txt} !important;">(${fmtPct(lastPct, 1)}% a.m.)</span>` : ''}</p>
+                        <p class="font-bold mt-1" style="font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${d.available >= 0 ? t.green : t.red} !important;">${formatBRL(d.available)}${lastPct != null ? ` <span style="font-size:0.75rem;font-weight:500;color:${t.txt} !important;">(${fmtPct(lastPct, 2)}%)</span>` : ''}</p>
                     </div>
                 </div>`;
 
@@ -334,10 +340,18 @@
 
         // 'YYYY-MM' n meses antes
         const _invMonthsBack = (ym, n) => { const [y, m] = ym.split('-').map(Number); const t = y * 12 + (m - 1) - n; return `${Math.floor(t / 12)}-${String(t % 12 + 1).padStart(2, '0')}`; };
-        window._inv.net12m = (() => { try { return localStorage.getItem('inv_net_12m') === '1'; } catch (e) { return false; } })();
-        window._invToggleNet12m = function() {
-            window._inv.net12m = !window._inv.net12m;
-            try { localStorage.setItem('inv_net_12m', window._inv.net12m ? '1' : '0'); } catch (e) {}
+        // Visões do tile Rend. líquido real: histórico (todos os meses com aplicação) e últimos N meses com IPCA
+        const _INV_NET_MODES = [{ label: 'histórico', months: 0 }, { label: '12 meses', months: 12 }, { label: '6 meses', months: 6 }];
+        window._inv.netMode = (() => {
+            try {
+                const v = localStorage.getItem('inv_net_mode');
+                if (v != null) return Math.min(Math.max(parseInt(v, 10) || 0, 0), _INV_NET_MODES.length - 1);
+                return localStorage.getItem('inv_net_12m') === '1' ? 1 : 0;  // preferência antiga (histórico/12m)
+            } catch (e) { return 0; }
+        })();
+        window._invCycleNetMode = function() {
+            window._inv.netMode = (window._inv.netMode + 1) % _INV_NET_MODES.length;
+            try { localStorage.setItem('inv_net_mode', String(window._inv.netMode)); } catch (e) {}
             _invRender();
         };
         window._inv.selicNow = (() => { try { return localStorage.getItem('inv_selic_now') === '1'; } catch (e) { return false; } })();
