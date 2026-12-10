@@ -318,7 +318,7 @@
             const inputStyle = `width:100%;padding:10px 14px;border:1px solid ${border};border-radius:10px;font-size:0.95rem;background:${inputBg};color:${txt};box-sizing:border-box;`;
 
             openFormModal({
-                icon: '💰',
+                icon: '📥',
                 title: inc ? 'Editar receita' : 'Adicionar receita',
                 onsubmit: `saveIncome(event,${incomeId||'null'})`,
                 body: `

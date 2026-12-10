@@ -445,7 +445,7 @@
             const label = txt => `<label style="font-size:0.82rem;color:${t.sub};display:block;margin-bottom:5px;">${txt}</label>`;
             const icon = a?.institution_icon || '';
 
-            openFormModal({ icon: '🪙', title: a ? 'Editar aplicação' : 'Nova aplicação', onsubmit: `saveInvestment(event, ${id || 'null'})`, body: `
+            openFormModal({ icon: '💰', title: a ? 'Editar aplicação' : 'Nova aplicação', onsubmit: `saveInvestment(event, ${id || 'null'})`, body: `
                     <div>
                         ${label('Tipo de investimento')}
                         <select id="inv_type" style="${inputStyle}">

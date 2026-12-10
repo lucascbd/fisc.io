@@ -384,7 +384,7 @@
             document.querySelectorAll('.tab-content').forEach(t => t.classList.add('hidden'));
 
             // Resetar todos os botões para estilo não selecionado
-            const allTabs = ['tabHome', 'tabExpenses', 'tabOpenfinance', 'tabCharts', 'tabInflation', 'tabIncome', 'tabInvestments', 'tabAgent'];
+            const allTabs = ['tabHome', 'tabExpenses', 'tabOpenfinance', 'tabCharts', 'tabInflation', 'tabInvestments', 'tabIncome', 'tabAgent'];
             allTabs.forEach(id => {
                 const btn = document.getElementById(id);
                 if (btn) {
